@@ -1,0 +1,43 @@
+package com.barstock;
+
+import com.fasterxml.jackson.databind.*;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.MediaType;
+import org.springframework.security.test.context.support.WithMockUser;
+import org.springframework.test.web.servlet.MockMvc;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+
+@SpringBootTest @AutoConfigureMockMvc @WithMockUser
+class TipPayoutIntegrationTests {
+    @Autowired MockMvc mvc;
+    @Autowired ObjectMapper json;
+
+    private JsonNode postJson(String path,String body) throws Exception {
+        return json.readTree(mvc.perform(post(path).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(body))
+            .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
+    }
+    @Test void weeklyPoolsRoundAndReconcileAndLockAfterConfirmation() throws Exception {
+        long floor=postJson("/api/tips/employees","{\"name\":\"Floor test\",\"team\":\"FLOOR\",\"active\":true}").get("id").asLong();
+        long kitchen=postJson("/api/tips/employees","{\"name\":\"Kitchen test\",\"team\":\"KITCHEN\",\"active\":true}").get("id").asLong();
+        long manager=postJson("/api/tips/employees","{\"name\":\"Manager test\",\"team\":\"MANAGER\",\"active\":true}").get("id").asLong();
+        long id=postJson("/api/tips/periods","{\"startDate\":\"2030-01-07\"}").get("id").asLong();
+        String base="/api/tips/periods/"+id;
+        mvc.perform(put(base+"/days").with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"day\":\"2030-01-07\",\"cash\":100}"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.errors.length()").value(2));
+        for(long employee:new long[]{floor,kitchen,manager})mvc.perform(put(base+"/hours").with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"day\":\"2030-01-07\",\"employeeId\":"+employee+",\"hours\":10}"))
+            .andExpect(status().isOk());
+        mvc.perform(post(base+"/confirm").with(csrf())).andExpect(status().isOk())
+            .andExpect(jsonPath("$.week1.floorPool").value(85)).andExpect(jsonPath("$.week1.kitchenPool").value(15))
+            .andExpect(jsonPath("$.week1.rounded").value(100)).andExpect(jsonPath("$.week1.remainder").value(0))
+            .andExpect(jsonPath("$.status").value("CONFIRMED"));
+        mvc.perform(put(base+"/days").with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"day\":\"2030-01-07\",\"cash\":50}"))
+            .andExpect(status().isBadRequest());
+        mvc.perform(post(base+"/pay").with(csrf())).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PAID"));
+    }
+}

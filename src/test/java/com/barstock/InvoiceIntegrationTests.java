@@ -36,9 +36,16 @@ class InvoiceIntegrationTests {
                 .andExpect(status().isCreated());
         JsonNode invoices = json.readTree(mvc.perform(get("/api/invoices"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
-        assertEquals("TEST-001", invoices.get(0).get("invoiceNumber").asText());
-        assertEquals(21.0, invoices.get(0).get("total").asDouble());
-        assertEquals(productId, invoices.get(0).get("items").get(0).get("product").get("id").asLong());
+        JsonNode createdInvoice = null;
+        for (JsonNode invoice : invoices) {
+            if ("TEST-001".equals(invoice.get("invoiceNumber").asText())) {
+                createdInvoice = invoice;
+                break;
+            }
+        }
+        assertEquals("TEST-001", createdInvoice.get("invoiceNumber").asText());
+        assertEquals(21.0, createdInvoice.get("total").asDouble());
+        assertEquals(productId, createdInvoice.get("items").get(0).get("product").get("id").asLong());
         JsonNode updated = json.readTree(mvc.perform(get("/api/products"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         for (JsonNode item : updated) {

@@ -1,5 +1,13 @@
 # BarStock
 
+## Cash Tip Payout
+
+Después de iniciar sesión, la navegación separa **Bar Management** (inventario, facturas, ventas y usuarios) de **General Management**. Esta última contiene **Cash Tip Payout** en `/general/cash-tips`.
+
+El reparto se organiza en períodos de 14 días que comienzan un lunes. Crea empleados de sala, cocina o manager; registra las propinas en efectivo y las horas de cada día. Cada semana reserva 15 % para cocina y 85 % para sala. Dentro de cada equipo, las horas determinan la proporción. El manager registra horas pero no recibe propinas; su parte se redistribuye entre sala. Los pagos en efectivo se asignan en múltiplos de €5, priorizando los mayores restos, y se muestra el remanente que queda sin asignar. Si hay propinas sin horas elegibles, el período no puede confirmarse.
+
+Un período comienza como `DRAFT`, puede pasar a `CONFIRMED` tras revisar el reparto y luego a `PAID`. Las entradas no se editan tras la confirmación. Los empleados, días, horas y estados se guardan en la base configurada para la aplicación: PostgreSQL con el perfil `postgres`, o H2 temporal en el inicio rápido. La hoja `Costs` y la hoja `Hourly Spread` del Excel de referencia no forman parte de esta sección.
+
 Aplicación para administrar el stock de un bar, los precios de sus productos y las facturas de proveedores. Backend en Java 17 con Spring Boot y frontend en React + TypeScript.
 
 ## Comparaciones del dashboard

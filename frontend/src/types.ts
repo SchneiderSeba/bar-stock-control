@@ -9,3 +9,6 @@ export type DashboardPeriod='DAY'|'WEEK'|'MONTH'
 export type PeriodComparison={previous:MonthMetrics;current:MonthMetrics}
 export type DashboardData={stockValue:number;potentialRevenue:number;potentialProfit:number;purchases:number;productCount:number;lowStockCount:number;monthlyComparison:PeriodComparison;comparisons:Record<DashboardPeriod,PeriodComparison>}
 export type SalesReport={id:number;fileName:string;period:'DAILY'|'WEEKLY'|'MONTHLY';startDate:string;endDate:string;status:'READY'|'REJECTED'|'APPLIED';uploadedAt:string;appliedAt?:string;rowCount:number;productCount:number;lines:{productId:number;productName:string;sku:string;sold:number;soldMl:number;stockDecrease:number;stockUnit:string;revenuePricePerStockUnit?:number}[];errors:string[]}
+export type TipEmployee={id:number;name:string;team:'FLOOR'|'KITCHEN'|'MANAGER';active:boolean}
+export type TipWeek={cash:number;floorPool:number;kitchenPool:number;rounded:number;remainder:number}
+export type TipPeriod={id:number;startDate:string;status:'DRAFT'|'CONFIRMED'|'PAID';days:{day:string;cash:number}[];hours:{day:string;employeeId:number;hours:number}[];week1:TipWeek;week2:TipWeek;payouts:{employeeId:number;name:string;team:TipEmployee['team'];week1Hours:number;week2Hours:number;week1Exact:number;week2Exact:number;week1Cash:number;week2Cash:number}[];errors:string[]}

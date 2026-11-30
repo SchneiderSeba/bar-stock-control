@@ -1,0 +1,20 @@
+package com.barstock.model;
+
+import jakarta.persistence.*;
+import java.math.BigDecimal;
+import java.time.LocalDate;
+
+@Entity
+@Table(uniqueConstraints = @UniqueConstraint(columnNames = {"period_id", "tip_date"}))
+public class TipDay {
+    @Id @GeneratedValue(strategy = GenerationType.IDENTITY) private Long id;
+    @ManyToOne(optional = false) private TipPeriod period;
+    @Column(name = "tip_date", nullable = false) private LocalDate day;
+    @Column(nullable = false, precision = 12, scale = 2) private BigDecimal cash = BigDecimal.ZERO;
+    public TipPeriod getPeriod() { return period; }
+    public void setPeriod(TipPeriod value) { period = value; }
+    public LocalDate getDay() { return day; }
+    public void setDay(LocalDate value) { day = value; }
+    public BigDecimal getCash() { return cash; }
+    public void setCash(BigDecimal value) { cash = value; }
+}
