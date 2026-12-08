@@ -21,4 +21,6 @@ Las metas globales se guardan en `labor_targets` mediante `GET/PUT /api/general/
 
 La interfaz muestra ambas metas en tarjetas de resumen con progreso, horas restantes y coste. Al pulsar «Objetivo» se abren los formularios de edición semanal y mensual; «Cerrar objetivos» vuelve al calendario compacto. Estos controles usan los mismos endpoints y tablas indicados arriba.
 
+Los días del calendario resaltan el borde en verde y aumentan ligeramente de tamaño al pasar el cursor o enfocar un control interior. La transición se desactiva cuando el sistema solicita movimiento reducido.
+
 La edición de horas reales no cambia automáticamente horas de repartos ya creados ni su estado. `POST /api/tips/periods/{id}/import-shifts` copia horas positivas de los 14 días a un período `DRAFT` solo donde aún no existe `TipHours`; repetirlo no duplica filas y conserva las ediciones manuales. Estas horas también alimentan el dashboard general.
