@@ -18,3 +18,5 @@ flowchart LR
 ```
 
 Cada período empieza un lunes y dura 14 días; no se permiten períodos solapados. En `DRAFT` se editan propinas y horas, o se copian turnos reales. La lista del equipo enlaza a la [ficha de cada empleado](../empleados/README.md); las altas y ediciones de empleados se realizan en esa sección. El equipo de propinas (`FLOOR`, `KITCHEN`, `MANAGER`) sigue siendo independiente del sector laboral (`MANAGERS`, `BAR`, `FLOOR`). El controlador separa semanalmente 85 % para sala y 15 % para cocina; distribuye cada bolsa en proporción a horas del equipo. Las horas de manager se registran pero no reciben reparto. La API calcula pagos en múltiplos de €5 y remanente; si faltan horas elegibles muestra errores e impide confirmar. Confirmar bloquea edición; pagar solo se permite desde `CONFIRMED`. La pantalla consulta de nuevo `PeriodView` tras cada cambio para mostrar el cálculo del backend, fuente de verdad.
+
+La vista presenta el equipo y los resúmenes de cada semana como tarjetas con bordes, fondos y campos coherentes con el tema claro u oscuro. Este ajuste visual no altera el cálculo ni el flujo de guardado.

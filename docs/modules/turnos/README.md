@@ -23,4 +23,6 @@ La interfaz muestra ambas metas en tarjetas de resumen con progreso, horas resta
 
 Los días del calendario resaltan el borde en verde y aumentan ligeramente de tamaño al pasar el cursor o enfocar un control interior. La transición se desactiva cuando el sistema solicita movimiento reducido.
 
+El tema claro usa celdas blancas, turnos verde suave y controles de objetivo con texto oscuro legible. El editor de turnos agrupa sus campos con espacio suficiente, encabezado separado y una acción principal clara; conserva el mismo guardado de horas y nota.
+
 La edición de horas reales no cambia automáticamente horas de repartos ya creados ni su estado. `POST /api/tips/periods/{id}/import-shifts` copia horas positivas de los 14 días a un período `DRAFT` solo donde aún no existe `TipHours`; repetirlo no duplica filas y conserva las ediciones manuales. Estas horas también alimentan el dashboard general.

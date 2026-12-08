@@ -1,4 +1,4 @@
-[data-theme=dark]{--ink:#f4f7f2;--green:#c7fa4d;--lime:#c7fa4d;--cream:#0b110e;--line:#26312b;--muted:#9aaba0;color:#f4f7f2;background:#0b110e}
+[data-theme=dark]{--ink:#f4f7f2;--green:#c7fa4d;--lime:#c7fa4d;--cream:#0b110e;--line:#26312b;--muted:#9aaba0;--chart-bar:#c7fa4d;--chart-line:#25d9d2;color:#f4f7f2;background:#0b110e}
 [data-theme=dark] body,[data-theme=dark] .app-shell{background:#0b110e;color:var(--ink)}
 [data-theme=dark] aside{background:#080e0b;border-right:1px solid #202b25;padding:24px 12px;width:250px}
 [data-theme=dark] .app-shell{grid-template-columns:250px minmax(0,1fr)}
@@ -67,3 +67,53 @@
 @media(prefers-reduced-motion:reduce){.labor-day{transition:none}.labor-day:hover,.labor-day:focus-within{transform:none}}
 @media(max-width:900px){.general-page:has(.shift-summary)>.grid-two:has(.shift-summary){grid-template-columns:1fr}}
 @media(max-width:720px){[data-theme=dark] .app-shell{display:block}[data-theme=dark] aside{position:static;width:auto;padding:14px}[data-theme=dark] main{padding:0 15px 32px}[data-theme=dark] header{height:auto;min-height:84px;gap:10px}[data-theme=dark] header h1{font-size:24px}.general-page:has(.shift-summary)>.general-range{justify-content:flex-start}.general-page:has(.shift-summary)>.general-range h2{width:100%;font-size:20px}.general-page:has(.shift-summary)>.card:has(.labor-calendar){overflow:auto}}
+
+/* Light theme: all scheduling surfaces use the same light palette. */
+[data-theme=light]{--ink:#17251b;--green:#234832;--cream:#f5f7f2;--line:#dce5d8;--muted:#607369;--chart-bar:#5c8d24;--chart-line:#087f84}
+[data-theme=light] body,[data-theme=light] .app-shell{background:#f5f7f2;color:var(--ink)}
+[data-theme=light] main{max-width:none}
+[data-theme=light] .card,[data-theme=light] .metric,[data-theme=light] .table-wrap,[data-theme=light] .monthly-overview,[data-theme=light] .comparison-overview{background:#fff;border-color:#dce5d8;box-shadow:0 4px 20px #1e342108}
+[data-theme=light] .general-page:has(.shift-summary)>.general-range h2,[data-theme=light] .general-page:has(.shift-summary)>.card:has(.labor-calendar)>h3{text-transform:none}
+[data-theme=light] .shift-goal-pill{background:#eef5e5;color:#26402b;border:1px solid #d5e5c7}
+[data-theme=light] .shift-goal-pill:hover{background:#dff0cd}
+[data-theme=light] .shift-progress{background:#e8eee4}
+[data-theme=light] .shift-progress span{background:#9fd12e}
+[data-theme=light] .labor-day{background:#fff;border-color:#dce5d8}
+[data-theme=light] .labor-day.outside{background:#f3f6f1;opacity:.65}
+[data-theme=light] .labor-day-head b{color:#1b2b20}
+[data-theme=light] .labor-day-head button{color:#4d6954}
+[data-theme=light] .labor-shift{background:#eaf4e1;color:#203822;border-left-color:#8fbd31}
+[data-theme=light] .labor-shift span{color:#526a56}
+[data-theme=light] .labor-shift:hover{background:#dcefcf}
+[data-theme=light] .labor-day:hover,[data-theme=light] .labor-day:focus-within{border-color:#80aa2d;box-shadow:0 0 0 1px #80aa2d66,0 10px 24px #1d39201c}
+[data-theme=light] .labor-chart .recharts-cartesian-axis-tick-value,[data-theme=light] .labor-chart .recharts-legend-item-text{fill:#4c6454!important;color:#4c6454!important}
+[data-theme=light] .labor-chart .recharts-cartesian-grid line{stroke:#dbe4d8}
+
+/* The shift editor has a distinct header, grouped fields, and a clear action area. */
+.modal.labor-editor{width:min(520px,100%);display:flex;flex-direction:column;gap:0;padding:0 24px 24px;border-radius:20px;overflow:hidden}
+.labor-editor .modal-head{margin:0 -24px 22px;padding:22px 24px;min-height:75px}
+.labor-editor .modal-head h2{font-size:20px;letter-spacing:-.4px}
+.labor-editor .modal-head button{width:32px;height:32px;border-radius:8px;display:grid;place-items:center;line-height:1}
+.labor-editor .modal-head button:hover{background:#7d9d7d24}
+.labor-editor label{gap:7px;margin-bottom:17px;font-size:12px;font-weight:700;color:var(--ink)}
+.labor-editor input,.labor-editor select{width:100%;min-height:44px;padding:10px 12px;font-size:14px;border-radius:10px}
+.labor-editor input:focus,.labor-editor select:focus{outline:2px solid #91c83b;outline-offset:1px}
+.labor-editor-hint{margin:0 0 3px;color:var(--muted);font-size:11px;line-height:1.45}
+.labor-editor>.primary{min-height:46px;margin-top:8px;font-size:13px}
+[data-theme=light] .modal.labor-editor{background:#fff;border:1px solid #dce5d8;box-shadow:0 24px 80px #10201536}
+[data-theme=light] .labor-editor input,[data-theme=light] .labor-editor select{background:#f8faf6;color:#17251b;border-color:#cad8ca}
+[data-theme=dark] .labor-editor input,[data-theme=dark] .labor-editor select{background:#0e1611;border-color:#39483e;color:#f1f5ef}
+
+/* Tip payout gains the same card hierarchy in both themes. */
+.tips-page{gap:20px}.tips-toolbar,.tips-employee-bar,.tips-period-head{align-items:center}
+.tips-employee-bar{margin-top:4px}
+.tips-people>div{padding:10px 13px;border-radius:10px;gap:9px}
+.tips-people a{color:inherit;text-decoration:none;font-weight:700}.tips-people a:hover{text-decoration:underline}
+.tips-weeks>div{border:1px solid var(--line);border-radius:14px;padding:16px;gap:10px}
+.tips-weeks strong{font-size:14px}.tips-weeks span{color:var(--muted)}
+.tips-days label{min-width:0}.tips-days input{min-height:42px}
+.tips-period-head>div:last-child{display:flex;gap:8px;flex-wrap:wrap}
+[data-theme=light] .tips-people>div,[data-theme=light] .tips-weeks>div{background:#fff;box-shadow:0 4px 18px #1e342108}
+[data-theme=dark] .tips-people>div,[data-theme=dark] .tips-weeks>div{background:#131c17}
+[data-theme=light] .tips-page input,[data-theme=light] .tips-page select{background:#fff;border-color:#cddbcf;color:#17251b}
+@media(max-width:600px){.modal.labor-editor{padding:0 18px 18px}.labor-editor .modal-head{margin:0 -18px 18px;padding:18px}.tips-weeks{grid-template-columns:1fr}}
