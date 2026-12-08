@@ -92,6 +92,57 @@ class SalesReportIntegrationTests {
         mvc.perform(multipart("/api/sales-reports/product-mix").file(file).param("period","MONTHLY")
             .param("startDate","2032-01-01").param("mappings",mappings).with(csrf())).andExpect(status().isConflict());
     }
+    @Test void csvSalesLinkToConfirmedRecipeAndConvertMlToLitresAndBottleFractions() throws Exception {
+        long keg=product("RECIPE-KEG","keg",null),bottle=product("RECIPE-BOTTLE","bottle",700);
+        receive(keg,bottle,"RECIPE-RECEIVE");
+        String recipeBody="""
+            {"name":"House Cocktail","ingredients":[{"productId":%d,"amountMl":500},{"productId":%d,"amountMl":35}]}
+            """.formatted(keg,bottle);
+        long recipeId=json.readTree(mvc.perform(post("/api/recipes").with(csrf()).contentType(MediaType.APPLICATION_JSON).content(recipeBody))
+            .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).get("id").asLong();
+        mvc.perform(post("/api/recipes").with(csrf()).contentType(MediaType.APPLICATION_JSON).content("""
+            {"name":"Invalid","ingredients":[{"productId":%d,"amountMl":0}]}
+            """.formatted(keg))).andExpect(status().isBadRequest());
+        String csv="SKU,nombre del ítem,cantidad vendida,mililitros vendidos\nMENU-HOUSE,House Cocktail,2,0\nRECIPE-KEG,Beer direct,1,1000\n";
+        MockMultipartFile file=new MockMultipartFile("file","cocktails.csv","text/csv",csv.getBytes(StandardCharsets.UTF_8));
+        JsonNode preview=json.readTree(mvc.perform(multipart("/api/sales-reports/csv/preview").file(file).with(csrf()))
+            .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertFalse(preview.get("items").get(0).get("matchesProduct").asBoolean());
+        assertTrue(preview.get("items").get(0).get("recipeId").isNull());
+        assertTrue(preview.get("items").get(1).get("matchesProduct").asBoolean());
+        String links="[{\"sku\":\"MENU-HOUSE\",\"recipeId\":"+recipeId+"},{\"sku\":\"RECIPE-KEG\",\"recipeId\":null}]";
+        JsonNode report=json.readTree(mvc.perform(multipart("/api/sales-reports").file(file)
+            .param("period","DAILY").param("startDate","2033-02-01").param("recipeLinks",links).with(csrf()))
+            .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
+        assertEquals("READY",report.get("status").asText());
+        assertEquals("CSV_RECIPE",report.get("format").asText());
+        assertEquals(2,report.get("lines").get(0).get("stockDecrease").asDouble());
+        assertEquals(0.1,report.get("lines").get(1).get("stockDecrease").asDouble(),0.000001);
+        JsonNode repeated=json.readTree(mvc.perform(multipart("/api/sales-reports/csv/preview").file(file).with(csrf()))
+            .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertEquals(recipeId,repeated.get("items").get(0).get("recipeId").asLong());
+        mvc.perform(post("/api/sales-reports/"+report.get("id").asLong()+"/apply").with(csrf())).andExpect(status().isOk());
+        assertEquals(298,stock(keg),0.000001);assertEquals(9.9,stock(bottle),0.000001);
+    }
+    @Test void productMixCanUseSavedMenuRecipe() throws Exception {
+        long keg=product("MIX-RECIPE-KEG","keg",null),bottle=product("MIX-RECIPE-BOTTLE","bottle",700);
+        receive(keg,bottle,"MIX-RECIPE-RECEIVE");
+        long recipeId=json.readTree(mvc.perform(post("/api/recipes").with(csrf()).contentType(MediaType.APPLICATION_JSON).content("""
+            {"name":"ProductMix Cocktail","ingredients":[{"productId":%d,"amountMl":50},{"productId":%d,"amountMl":35}]}
+            """.formatted(keg,bottle))).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).get("id").asLong();
+        String mappings="""
+            [{"itemName":"PT Guinness","ignored":false,"recipeId":%d,"components":[]},
+             {"itemName":"Cocktail","ignored":true,"components":[]},
+             {"itemName":"Food","ignored":true,"components":[]}]
+            """.formatted(recipeId);
+        MockMultipartFile file=new MockMultipartFile("file","ProductMix.zip","application/zip",productMixZip());
+        JsonNode report=json.readTree(mvc.perform(multipart("/api/sales-reports/product-mix").file(file)
+            .param("period","MONTHLY").param("startDate","2034-01-01").param("mappings",mappings).with(csrf()))
+            .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
+        assertEquals("READY",report.get("status").asText());
+        assertEquals(0.1,report.get("lines").get(0).get("stockDecrease").asDouble(),0.000001);
+        assertEquals(0.1,report.get("lines").get(1).get("stockDecrease").asDouble(),0.000001);
+    }
     @Test void totalsInMillilitresAreGroupedAndAppliedOnceWithHistoryAndOriginalFile() throws Exception {
         long keg=product("SALE-GUINNESS","keg",null),bottle=product("SALE-SPIRIT","bottle",1000);receive(keg,bottle,"SALE-RECEIVE");
         String csv="\uFEFFSKU;nombre del ítem;cantidad vendida;mililitros vendidos\r\nEXT-SALE-GUINNESS;\"Guinness; draught\";5;500\r\nSALE-GUINNESS;Guinness;4;2000\r\nSALE-SPIRIT;Cocktail ingredient;3;300\r\n";

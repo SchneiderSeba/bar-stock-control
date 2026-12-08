@@ -322,6 +322,16 @@ La ficha muestra imagen, SKU interno, categoría, formato, estado, stock actual 
 
 ## Reportes de ventas en CSV
 
+### Recetas
+
+En **Bar Management → Recetas** crea o edita una preparación con su nombre y uno o más productos. Indica el consumo de **una venta** de cada ingrediente en ml o L. La app guarda internamente mililitros. Para usar una botella en una receta, configura primero `Mililitros por unidad (capacidad)` del producto. Por ejemplo, 35 ml de una botella de 700 ml descuentan 0,05 botellas; 500 ml de cerveza en keg descuentan 0,5 L. Una receta no mueve stock hasta que se aplica un reporte de ventas.
+
+Al seleccionar un CSV en **Reportes de ventas**, la app muestra los SKU vendidos y sus vínculos guardados. Los SKU que ya corresponden a productos pueden seguir descontando stock directamente. Para un SKU de cóctel o preparación, selecciona una receta. La primera asociación pide confirmación y se guarda para los siguientes reportes. Un SKU desconocido necesita una receta antes de subir el reporte. Las líneas vinculadas calculan el consumo como `cantidad vendida × ingredientes de la receta`; el campo `mililitros vendidos` del CSV no se suma de nuevo. La vista previa del reporte muestra el descuento por producto y **Aplicar ventas al stock** mantiene la confirmación final.
+
+ProductMix también permite vincular nombres de menú a estas recetas y pide confirmación la primera vez. Los mapeos directos de productos creados antes de esta función siguen funcionando. Si editas una receta después de subir un reporte, las cantidades ya calculadas en ese reporte conservan su valor; las nuevas cargas usan la receta editada.
+
+API autenticada: `GET /api/recipes`, `POST /api/recipes`, `PUT /api/recipes/{id}`. Los ingredientes llevan `productId` y `amountMl`. La columna y las tablas nuevas se crean con el `ddl-auto: update` actual.
+
 En **Reportes de ventas**, selecciona día, semana (7 días desde la fecha elegida) o mes calendario, y carga un CSV UTF-8 de hasta 2 MB / 10.000 filas. La tarjeta **Último reporte subido** y el historial muestran el archivo, fechas, productos y estado. Puedes consultar el detalle y descargar el CSV original.
 
 ```csv

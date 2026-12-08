@@ -28,10 +28,12 @@ public class SalesReportController {
     private final ProductRepository products;
     private final StockMovementRepository movements;
     private final SalesItemRecipeRepository recipes;
+    private final MenuRecipeRepository menuRecipes;
+    private final SalesRecipeLinkRepository recipeLinks;
     private final ObjectMapper json;
     private final EntityManager em;
-    public SalesReportController(SalesReportRepository reports,ProductRepository products,StockMovementRepository movements,SalesItemRecipeRepository recipes,ObjectMapper json,EntityManager em) {
-        this.reports=reports;this.products=products;this.movements=movements;this.recipes=recipes;this.json=json;this.em=em;
+    public SalesReportController(SalesReportRepository reports,ProductRepository products,StockMovementRepository movements,SalesItemRecipeRepository recipes,MenuRecipeRepository menuRecipes,SalesRecipeLinkRepository recipeLinks,ObjectMapper json,EntityManager em) {
+        this.reports=reports;this.products=products;this.movements=movements;this.recipes=recipes;this.menuRecipes=menuRecipes;this.recipeLinks=recipeLinks;this.json=json;this.em=em;
     }
     public record Line(Long productId,String productName,String sku,BigDecimal sold,BigDecimal soldMl,BigDecimal stockDecrease,String stockUnit,Integer volumeMl,BigDecimal revenuePricePerStockUnit) {}
     public record View(Long id,String fileName,SalesReport.Format format,SalesReport.Period period,LocalDate startDate,LocalDate endDate,SalesReport.Status status,
@@ -41,7 +43,7 @@ public class SalesReportController {
             List<Line> lines=json.readValue(r.linesJson,new TypeReference<List<Line>>(){});
             // Recalculate pending reports created before bottle quantities became the
             // source of truth, so they can be reviewed and applied without re-uploading.
-            if(r.status==SalesReport.Status.READY&&r.format!=SalesReport.Format.PRODUCT_MIX)lines=lines.stream().map(line->"bottle".equalsIgnoreCase(line.stockUnit())
+            if(r.status==SalesReport.Status.READY&&(r.format==null||r.format==SalesReport.Format.CSV))lines=lines.stream().map(line->"bottle".equalsIgnoreCase(line.stockUnit())
                 ? new Line(line.productId(),line.productName(),line.sku(),line.sold(),line.soldMl(),line.sold().setScale(6,java.math.RoundingMode.HALF_UP),line.stockUnit(),1,line.revenuePricePerStockUnit())
                 : line).toList();
             return new View(r.id,r.fileName,r.format==null?SalesReport.Format.CSV:r.format,r.period,r.startDate,r.endDate,r.status,r.uploadedAt,r.appliedAt,r.rowCount,r.productCount,
@@ -57,7 +59,7 @@ public class SalesReportController {
             .header("Cache-Control","private, no-store").body(r.csvData);
     }
     @PostMapping(consumes="multipart/form-data") @ResponseStatus(HttpStatus.CREATED) @Transactional
-    public View upload(@RequestParam MultipartFile file,@RequestParam SalesReport.Period period,@RequestParam LocalDate startDate) throws Exception {
+    public View upload(@RequestParam MultipartFile file,@RequestParam SalesReport.Period period,@RequestParam LocalDate startDate,@RequestParam(required=false) String recipeLinks) throws Exception {
         if(file.isEmpty()||file.getSize()>2*1024*1024) throw bad("Selecciona un CSV de hasta 2 MB");
         LocalDate end=switch(period){case DAILY -> startDate;case WEEKLY -> startDate.plusDays(6);case MONTHLY -> startDate.withDayOfMonth(1).plusMonths(1).minusDays(1);};
         if(period==SalesReport.Period.MONTHLY) startDate=startDate.withDayOfMonth(1);
@@ -70,6 +72,15 @@ public class SalesReportController {
         report.fileName=Optional.ofNullable(file.getOriginalFilename()).orElse("ventas.csv").replaceAll(".*[\\\\/]", "");
         if(report.fileName.length()>255)report.fileName=report.fileName.substring(0,255);
         List<String> errors=new ArrayList<>();List<Line> lines=new ArrayList<>();
+        Map<String,Long> selectedLinks=new HashMap<>();
+        for(SalesRecipeLink link:this.recipeLinks.findAll())selectedLinks.put(link.sku,link.recipeId);
+        List<CsvChoice> choices=null;
+        if(recipeLinks!=null){
+            try{choices=json.readValue(recipeLinks,new TypeReference<List<CsvChoice>>(){});}catch(Exception e){throw bad("Vínculos de recetas inválidos");}
+            if(choices==null)throw bad("Vínculos de recetas inválidos");
+            selectedLinks.clear();
+            for(CsvChoice choice:choices)if(choice==null||choice.sku()==null||choice.sku().isBlank()||choice.sku().length()>255||selectedLinks.containsKey(choice.sku()))throw bad("Vínculos de recetas duplicados o inválidos");else selectedLinks.put(choice.sku(),choice.recipeId());
+        }
         try {
             String text=StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(bytes)).toString().replaceFirst("^\\uFEFF","");
             List<List<String>> rows=parse(text);
@@ -80,20 +91,33 @@ public class SalesReportController {
             int ml=column(headers,"mililitros_vendidos","millilitres_sold","milliliters_sold","ml_sold","ml_vendidos","mililitros","ml");
             if(sku<0||qty<0||ml<0)throw bad("El CSV necesita SKU, cantidad vendida y mililitros vendidos");
             Map<String,Set<Product>> codes=new HashMap<>();
+            Map<Long,Product> catalog=new HashMap<>();
             for(Product p:products.findAll()) {
+                catalog.put(p.getId(),p);
                 codes.computeIfAbsent(p.getSku(),ignored->new HashSet<>()).add(p);
                 for(ProductSupplierSku link:p.getSupplierSkus())codes.computeIfAbsent(link.getSku(),ignored->new HashSet<>()).add(p);
             }
+            Map<Long,Line> recipeLines=new LinkedHashMap<>();
+            Map<Long,BigDecimal> directSold=new HashMap<>(),directMl=new HashMap<>();
+            Set<String> seenCodes=new HashSet<>();
             for(int i=1;i<rows.size();i++) {
                 List<String> row=rows.get(i); if(row.stream().allMatch(String::isBlank))continue;
                 report.rowCount++;
                 try {
                     if(row.size()!=headers.size())throw bad("cantidad de columnas incorrecta");
-                    String code=row.get(sku).trim();Set<Product> matches=codes.getOrDefault(code,Set.of());
+                    String code=row.get(sku).trim();
+                    seenCodes.add(code);
+                    if(selectedLinks.get(code)!=null){
+                        BigDecimal sold=decimal(row.get(qty));if(sold.signum()<0)throw bad("cantidad negativa");
+                        addRecipeLines(selectedLinks.get(code),sold,catalog,recipeLines);
+                        continue;
+                    }
+                    Set<Product> matches=codes.getOrDefault(code,Set.of());
                     if(matches.size()!=1)throw bad(matches.isEmpty()?"SKU desconocido: "+code:"SKU ambiguo: "+code+". Usa el SKU interno");
                     Product p=matches.iterator().next();if(!p.isActive())throw bad("producto inactivo: "+code);
                     BigDecimal sold=decimal(row.get(qty));if(sold.signum()<0)throw bad("cantidad negativa");
                     BigDecimal soldMl=decimal(row.get(ml));
+                    directSold.merge(p.getId(),sold,BigDecimal::add);directMl.merge(p.getId(),soldMl,BigDecimal::add);
                     int capacity=capacity(p);
                     if(soldMl.scale()>3||soldMl.precision()-soldMl.scale()>12)throw bad("mililitros fuera de rango");
                     BigDecimal revenuePrice="keg".equals(p.getUnit())?p.getSellingPrice().divide(BigDecimal.valueOf(p.getKegSizeLitres()),java.math.MathContext.DECIMAL64):p.getSellingPrice();
@@ -101,6 +125,7 @@ public class SalesReportController {
                 }catch(Exception e){if(errors.size()<100)errors.add("Fila "+(i+1)+": "+message(e));}
             }
             if(report.rowCount==0)errors.add("El CSV no contiene ventas");
+            if(choices!=null&&!seenCodes.equals(selectedLinks.keySet()))errors.add("Confirma un vínculo o producto directo para cada SKU del CSV");
             // The CSV may repeat products or use several supplier SKUs for one product.
             // Bottles are already reported as units sold; other formats still use the
             // reported millilitres and their configured stock capacity.
@@ -111,11 +136,16 @@ public class SalesReportController {
                 else grouped.put(line.productId(),new Line(line.productId(),line.productName(),Arrays.asList(old.sku().split(" / ",-1)).contains(line.sku())?old.sku():old.sku()+" / "+line.sku(),
                     old.sold().add(line.sold()),old.soldMl().add(line.soldMl()),BigDecimal.ZERO,line.stockUnit(),line.volumeMl(),line.revenuePricePerStockUnit()));
             }
+            for(Line recipeLine:recipeLines.values()){
+                Line old=grouped.get(recipeLine.productId());
+                grouped.put(recipeLine.productId(),old==null?recipeLine:new Line(old.productId(),old.productName(),old.sku(),old.sold().add(recipeLine.sold()),old.soldMl().add(recipeLine.soldMl()),recipeLine.stockDecrease(),old.stockUnit(),old.volumeMl(),old.revenuePricePerStockUnit()));
+            }
             lines.clear();
             for(Line line:grouped.values()) {
-                BigDecimal decrease="bottle".equalsIgnoreCase(line.stockUnit())
-                    ? line.sold().setScale(6,java.math.RoundingMode.HALF_UP)
-                    : line.soldMl().divide(BigDecimal.valueOf(line.volumeMl()),6,java.math.RoundingMode.HALF_UP);
+                BigDecimal directDecrease="bottle".equalsIgnoreCase(line.stockUnit())
+                    ? directSold.getOrDefault(line.productId(),BigDecimal.ZERO).setScale(6,java.math.RoundingMode.HALF_UP)
+                    : directMl.getOrDefault(line.productId(),BigDecimal.ZERO).divide(BigDecimal.valueOf(line.volumeMl()),6,java.math.RoundingMode.HALF_UP);
+                BigDecimal decrease=directDecrease.add(recipeLines.containsKey(line.productId())?recipeLines.get(line.productId()).stockDecrease():BigDecimal.ZERO);
                 if(decrease.precision()-decrease.scale()>12)errors.add("Cantidad demasiado grande para "+line.productName());
                 lines.add(new Line(line.productId(),line.productName(),line.sku(),line.sold(),line.soldMl(),decrease,line.stockUnit(),line.volumeMl(),line.revenuePricePerStockUnit()));
             }
@@ -123,13 +153,46 @@ public class SalesReportController {
             report.productCount=totals.size();
             for(Product p:products.findAll())if(totals.getOrDefault(p.getId(),BigDecimal.ZERO).compareTo(p.getStock())>0)errors.add("Stock insuficiente para "+p.getName());
             if(overlap(report))errors.add("Este período se superpone con un reporte ya aplicado");
+            if(!recipeLines.isEmpty())report.format=SalesReport.Format.CSV_RECIPE;
         }catch(Exception e){errors.add(message(e));}
         report.status=errors.isEmpty()?SalesReport.Status.READY:SalesReport.Status.REJECTED;
         report.linesJson=json.writeValueAsString(lines);report.errorsJson=json.writeValueAsString(errors);
+        if(errors.isEmpty()&&choices!=null)for(CsvChoice choice:choices){
+            Optional<SalesRecipeLink> old=this.recipeLinks.findBySku(choice.sku());
+            if(choice.recipeId()==null)old.ifPresent(this.recipeLinks::delete);
+            else {SalesRecipeLink link=old.orElseGet(SalesRecipeLink::new);link.sku=choice.sku();link.recipeId=choice.recipeId();this.recipeLinks.save(link);}
+        }
         return view(reports.save(report));
     }
+    public record CsvChoice(String sku,Long recipeId) {}
+    public record CsvItem(String sku,String name,BigDecimal sold,Long recipeId,boolean matchesProduct) {}
+    public record CsvPreview(List<CsvItem> items) {}
+    @PostMapping(value="/csv/preview",consumes="multipart/form-data")
+    public CsvPreview previewCsv(@RequestParam MultipartFile file) throws Exception {
+        if(file.isEmpty()||file.getSize()>2*1024*1024)throw bad("Selecciona un CSV de hasta 2 MB");
+        String text=StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(file.getBytes())).toString().replaceFirst("^\\uFEFF","");
+        List<List<String>> rows=parse(text);
+        if(rows.isEmpty())throw bad("El CSV está vacío");
+        List<String> headers=rows.get(0).stream().map(this::normalize).toList();
+        int sku=column(headers,"sku","codigo","productsku","supplier_sku"),qty=column(headers,"cantidad_vendida","quantity","cantidad","qty","sold"),ml=column(headers,"mililitros_vendidos","millilitres_sold","milliliters_sold","ml_sold","ml_vendidos","mililitros","ml");
+        int name=column(headers,"nombre_del_item","nombre","item_name","name");
+        if(sku<0||qty<0||ml<0)throw bad("El CSV necesita SKU, cantidad vendida y mililitros vendidos");
+        Set<String> productCodes=new HashSet<>();
+        for(Product p:products.findAll()){productCodes.add(p.getSku());for(ProductSupplierSku link:p.getSupplierSkus())productCodes.add(link.getSku());}
+        Map<String,Long> saved=new HashMap<>();for(SalesRecipeLink link:recipeLinks.findAll())saved.put(link.sku,link.recipeId);
+        Map<String,CsvItem> found=new LinkedHashMap<>();
+        for(int i=1;i<rows.size();i++){
+            List<String> row=rows.get(i);if(row.stream().allMatch(String::isBlank))continue;
+            if(row.size()!=headers.size())throw bad("Fila "+(i+1)+": cantidad de columnas incorrecta");
+            String code=row.get(sku).trim();if(code.isEmpty())throw bad("Fila "+(i+1)+": SKU vacío");
+            BigDecimal sold=decimal(row.get(qty));
+            CsvItem old=found.get(code);
+            found.put(code,new CsvItem(code,name<0?"":row.get(name).trim(),old==null?sold:old.sold().add(sold),saved.get(code),productCodes.contains(code)));
+        }
+        return new CsvPreview(new ArrayList<>(found.values()));
+    }
     public record Component(Long productId,BigDecimal stockUnitsPerSale) {}
-    public record Recipe(String itemName,boolean ignored,List<Component> components) {}
+    public record Recipe(String itemName,boolean ignored,List<Component> components,Long recipeId) {}
     public record MixItem(String itemName,BigDecimal sold,Recipe recipe) {}
     public record MixPreview(List<MixItem> items) {}
 
@@ -164,7 +227,12 @@ public class SalesReportController {
             Recipe recipe=byName.get(item.itemName());
             if(recipe==null){errors.add("Falta asignar: "+item.itemName());continue;}
             if(recipe.ignored()){
-                if(recipe.components()!=null&&!recipe.components().isEmpty())errors.add("El ítem omitido tiene productos: "+item.itemName());
+                if(recipe.recipeId()!=null||(recipe.components()!=null&&!recipe.components().isEmpty()))errors.add("El ítem omitido tiene productos: "+item.itemName());
+                continue;
+            }
+            if(recipe.recipeId()!=null){
+                if(recipe.components()!=null&&!recipe.components().isEmpty()){errors.add("Elige receta o productos directos para "+item.itemName());continue;}
+                try{addRecipeLines(recipe.recipeId(),item.sold(),catalog,grouped);}catch(Exception e){errors.add(item.itemName()+": "+message(e));}
                 continue;
             }
             if(recipe.components()==null||recipe.components().isEmpty()){errors.add("Falta consumo por venta: "+item.itemName());continue;}
@@ -203,6 +271,30 @@ public class SalesReportController {
             entry.itemName=recipe.itemName();entry.recipeJson=json.writeValueAsString(recipe);recipes.save(entry);
         }
         return view(reports.save(report));
+    }
+
+    private void addRecipeLines(Long recipeId,BigDecimal sold,Map<Long,Product> catalog,Map<Long,Line> grouped){
+        MenuRecipe recipe=menuRecipes.findById(recipeId).orElseThrow(()->bad("Receta inexistente"));
+        for(MenuRecipeController.Ingredient ingredient:MenuRecipeController.ingredients(recipe,json)){
+            Product product=catalog.get(ingredient.productId());
+            if(product==null||!product.isActive())throw bad("Producto inexistente o inactivo en receta: "+recipe.name);
+            BigDecimal totalMl=ingredient.amountMl().multiply(sold);
+            BigDecimal decrease;
+            String unit="keg".equals(product.getUnit())?"L":product.getUnit();
+            if("keg".equals(product.getUnit())||"L".equalsIgnoreCase(unit))decrease=totalMl.divide(BigDecimal.valueOf(1000),6,java.math.RoundingMode.HALF_UP);
+            else if("ml".equalsIgnoreCase(unit))decrease=totalMl.setScale(6,java.math.RoundingMode.HALF_UP);
+            else {
+                if(product.getVolumeMl()==null||product.getVolumeMl()<=0)throw bad("Configura los ml por unidad de "+product.getName());
+                decrease=totalMl.divide(BigDecimal.valueOf(product.getVolumeMl()),6,java.math.RoundingMode.HALF_UP);
+            }
+            if(decrease.precision()-decrease.scale()>12)throw bad("Cantidad demasiado grande para "+product.getName());
+            int capacity=capacity(product);
+            BigDecimal price="keg".equals(product.getUnit())?product.getSellingPrice().divide(BigDecimal.valueOf(product.getKegSizeLitres()),java.math.MathContext.DECIMAL64):product.getSellingPrice();
+            Line old=grouped.get(product.getId());
+            grouped.put(product.getId(),old==null
+                ?new Line(product.getId(),product.getName(),product.getSku(),sold,totalMl,decrease,unit,capacity,price)
+                :new Line(product.getId(),product.getName(),product.getSku(),old.sold().add(sold),old.soldMl().add(totalMl),old.stockDecrease().add(decrease),unit,capacity,price));
+        }
     }
 
     private byte[] mixBytes(MultipartFile file) throws Exception {
