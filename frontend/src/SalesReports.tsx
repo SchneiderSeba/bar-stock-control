@@ -1,4 +1,5 @@
 import ProductLink from './ProductLink'
+import ProductMixForm from './ProductMixForm'
 import {useEffect,useState,type FormEvent} from 'react'
 import {api} from './api'
 import type {SalesReport} from './types'
@@ -16,6 +17,7 @@ export default function SalesReports({reload}:{reload:()=>Promise<void>}){
  async function apply(report:SalesReport){setBusy(true);setError('');try{const result=await api.applySalesReport(report.id);setSelected(result);setReports(current=>current.map(r=>r.id===result.id?result:r));await reload()}catch(e){setError(e instanceof Error?e.message:'No se pudo aplicar el reporte.')}finally{setBusy(false)}}
  const latest=reports[0]
  return <>
+  <ProductMixForm onUploaded={report=>{setSelected(report);setReports(current=>[report,...current.filter(r=>r.id!==report.id)])}}/>
   <article className="card sales-upload">
    <div className="card-head"><h3>Cargar reporte de ventas</h3><span>CSV · hasta 2 MB</span></div>
    <p className="section-copy">Carga las ventas, revisa los ítems y aplica el descuento al stock. Primero se valida todo el reporte.</p>
@@ -39,8 +41,8 @@ export default function SalesReports({reload}:{reload:()=>Promise<void>}){
    {selected.appliedAt&&<p>Aplicado: {date(selected.appliedAt)}</p>}
    {selected.errors.length>0&&<div className="error" role="alert"><strong>No se descontó stock.</strong><ul>{selected.errors.map((message,i)=><li key={i}>{message}</li>)}</ul></div>}
    {selected.status==='READY'&&<p className="form-note">Revisa las cantidades. Aplicar registra las ventas y descuenta todo el reporte en una sola operación.</p>}
-   <div className="table-wrap"><table><thead><tr><th>Producto</th><th>SKU reportado</th><th>Cantidad vendida</th><th>Mililitros vendidos</th><th>Descuento de stock</th></tr></thead><tbody>{selected.lines.map((line,index)=><tr key={index}><td><ProductLink id={line.productId} name={line.productName}/></td><td>{line.sku}</td><td>{line.sold}</td><td>{line.soldMl} ml</td><td>{stockDecrease(line.stockDecrease)} {line.stockUnit}</td></tr>)}</tbody></table></div>
-   <div className="form-actions"><a className="ghost" href={`/api/sales-reports/${selected.id}/file`}>Descargar CSV original</a><button className="secondary" disabled={busy} onClick={()=>setSelected(undefined)}>Cerrar</button>{selected.status==='READY'&&<button className="primary" disabled={busy} onClick={()=>apply(selected)}>{busy?'Aplicando…':'Aplicar ventas al stock'}</button>}</div>
+   <div className="table-wrap"><table><thead><tr><th>Producto</th><th>SKU {selected.format==='PRODUCT_MIX'?'del producto':'reportado'}</th><th>{selected.format==='PRODUCT_MIX'?'Ventas de menú':'Cantidad vendida'}</th><th>{selected.format==='PRODUCT_MIX'?'Consumo calculado':'Mililitros vendidos'}</th><th>Descuento de stock</th></tr></thead><tbody>{selected.lines.map((line,index)=><tr key={index}><td><ProductLink id={line.productId} name={line.productName}/></td><td>{line.sku}</td><td>{line.sold}</td><td>{selected.format==='PRODUCT_MIX'&&line.stockUnit==='bottle'?'—':`${line.soldMl} ml`}</td><td>{stockDecrease(line.stockDecrease)} {line.stockUnit}</td></tr>)}</tbody></table></div>
+   <div className="form-actions"><a className="ghost" href={`/api/sales-reports/${selected.id}/file`}>Descargar {selected.format==='PRODUCT_MIX'?'ZIP ProductMix':'CSV'} original</a><button className="secondary" disabled={busy} onClick={()=>setSelected(undefined)}>Cerrar</button>{selected.status==='READY'&&<button className="primary" disabled={busy} onClick={()=>apply(selected)}>{busy?'Aplicando…':'Aplicar ventas al stock'}</button>}</div>
   </section></div>}
  </>
 }

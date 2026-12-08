@@ -10,6 +10,9 @@ import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.http.MediaType;
 import com.barstock.repository.StockMovementRepository;
 import java.nio.charset.StandardCharsets;
+import java.io.ByteArrayOutputStream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipOutputStream;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
@@ -41,6 +44,53 @@ class SalesReportIntegrationTests {
     private double stock(long id) throws Exception {
         JsonNode all=json.readTree(mvc.perform(get("/api/products")).andReturn().getResponse().getContentAsString());
         for(JsonNode p:all)if(p.get("id").asLong()==id)return p.get("stock").asDouble();throw new AssertionError();
+    }
+    private byte[] productMixZip() throws Exception {
+        ByteArrayOutputStream output=new ByteArrayOutputStream();
+        try(ZipOutputStream zip=new ZipOutputStream(output)){
+            zip.putNextEntry(new ZipEntry("Items.csv"));
+            zip.write(("Item,Item tags,Qty sold,Net item amt\n"+
+                ",,99,999\nPT Guinness,,2,12\nCocktail,,2,20\nFood,,3,18\n").getBytes(StandardCharsets.UTF_8));
+            zip.closeEntry();
+            zip.putNextEntry(new ZipEntry("Total sales.csv"));zip.write("Qty sold\n7\n".getBytes(StandardCharsets.UTF_8));zip.closeEntry();
+        }
+        return output.toByteArray();
+    }
+    @Test void productMixRequiresExplicitRecipesAndAppliesMultipleIngredientsWithoutCountingSummary() throws Exception {
+        long keg=product("MIX-KEG","keg",null),bottle=product("MIX-BOTTLE","bottle",700);
+        receive(keg,bottle,"MIX-RECEIVE");
+        byte[] zip=productMixZip();
+        MockMultipartFile file=new MockMultipartFile("file","ProductMix_2032-01-01_2032-01-31.zip","application/zip",zip);
+        JsonNode preview=json.readTree(mvc.perform(multipart("/api/sales-reports/product-mix/preview").file(file).with(csrf()))
+            .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertEquals(3,preview.get("items").size());
+        assertEquals("PT Guinness",preview.get("items").get(0).get("itemName").asText());
+        String mappings="""
+            [{"itemName":"PT Guinness","ignored":false,"components":[{"productId":%d,"stockUnitsPerSale":0.5}]},
+             {"itemName":"Cocktail","ignored":false,"components":[{"productId":%d,"stockUnitsPerSale":0.05},{"productId":%d,"stockUnitsPerSale":0.25}]},
+             {"itemName":"Food","ignored":true,"components":[]}]
+            """.formatted(keg,keg,bottle);
+        mvc.perform(multipart("/api/sales-reports/product-mix").file(file).param("period","MONTHLY")
+            .param("startDate","2032-01-04").param("mappings","[]").with(csrf())).andExpect(status().isBadRequest());
+        JsonNode report=json.readTree(mvc.perform(multipart("/api/sales-reports/product-mix").file(file).param("period","MONTHLY")
+            .param("startDate","2032-01-04").param("mappings",mappings).with(csrf()))
+            .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
+        assertEquals("READY",report.get("status").asText());
+        assertEquals("PRODUCT_MIX",report.get("format").asText());
+        assertEquals("2032-01-01",report.get("startDate").asText());
+        assertEquals(3,report.get("rowCount").asInt());
+        assertEquals(2,report.get("productCount").asInt());
+        assertEquals(1.1,report.get("lines").get(0).get("stockDecrease").asDouble(),0.000001);
+        assertEquals(0.5,report.get("lines").get(1).get("stockDecrease").asDouble());
+        long id=report.get("id").asLong();
+        mvc.perform(get("/api/sales-reports/"+id+"/file")).andExpect(status().isOk()).andExpect(content().bytes(zip));
+        JsonNode repeat=json.readTree(mvc.perform(multipart("/api/sales-reports/product-mix/preview").file(file).with(csrf()))
+            .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertTrue(repeat.get("items").get(0).get("recipe").get("components").isArray());
+        mvc.perform(post("/api/sales-reports/"+id+"/apply").with(csrf())).andExpect(status().isOk());
+        assertEquals(298.9,stock(keg),0.000001);assertEquals(9.5,stock(bottle),0.000001);
+        mvc.perform(multipart("/api/sales-reports/product-mix").file(file).param("period","MONTHLY")
+            .param("startDate","2032-01-01").param("mappings",mappings).with(csrf())).andExpect(status().isConflict());
     }
     @Test void totalsInMillilitresAreGroupedAndAppliedOnceWithHistoryAndOriginalFile() throws Exception {
         long keg=product("SALE-GUINNESS","keg",null),bottle=product("SALE-SPIRIT","bottle",1000);receive(keg,bottle,"SALE-RECEIVE");

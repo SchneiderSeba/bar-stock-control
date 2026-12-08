@@ -12,35 +12,39 @@ import org.springframework.web.multipart.MultipartFile;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 import java.math.BigDecimal;
+import java.io.*;
 import java.nio.*;
 import java.nio.charset.*;
 import java.security.MessageDigest;
 import java.time.*;
 import java.text.Normalizer;
 import java.util.*;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 @RestController @RequestMapping("/api/sales-reports")
 public class SalesReportController {
     private final SalesReportRepository reports;
     private final ProductRepository products;
     private final StockMovementRepository movements;
+    private final SalesItemRecipeRepository recipes;
     private final ObjectMapper json;
     private final EntityManager em;
-    public SalesReportController(SalesReportRepository reports,ProductRepository products,StockMovementRepository movements,ObjectMapper json,EntityManager em) {
-        this.reports=reports;this.products=products;this.movements=movements;this.json=json;this.em=em;
+    public SalesReportController(SalesReportRepository reports,ProductRepository products,StockMovementRepository movements,SalesItemRecipeRepository recipes,ObjectMapper json,EntityManager em) {
+        this.reports=reports;this.products=products;this.movements=movements;this.recipes=recipes;this.json=json;this.em=em;
     }
     public record Line(Long productId,String productName,String sku,BigDecimal sold,BigDecimal soldMl,BigDecimal stockDecrease,String stockUnit,Integer volumeMl,BigDecimal revenuePricePerStockUnit) {}
-    public record View(Long id,String fileName,SalesReport.Period period,LocalDate startDate,LocalDate endDate,SalesReport.Status status,
+    public record View(Long id,String fileName,SalesReport.Format format,SalesReport.Period period,LocalDate startDate,LocalDate endDate,SalesReport.Status status,
                        Instant uploadedAt,Instant appliedAt,int rowCount,int productCount,List<Line> lines,List<String> errors) {}
     private View view(SalesReport r) {
         try {
             List<Line> lines=json.readValue(r.linesJson,new TypeReference<List<Line>>(){});
             // Recalculate pending reports created before bottle quantities became the
             // source of truth, so they can be reviewed and applied without re-uploading.
-            if(r.status==SalesReport.Status.READY)lines=lines.stream().map(line->"bottle".equalsIgnoreCase(line.stockUnit())
+            if(r.status==SalesReport.Status.READY&&r.format!=SalesReport.Format.PRODUCT_MIX)lines=lines.stream().map(line->"bottle".equalsIgnoreCase(line.stockUnit())
                 ? new Line(line.productId(),line.productName(),line.sku(),line.sold(),line.soldMl(),line.sold().setScale(6,java.math.RoundingMode.HALF_UP),line.stockUnit(),1,line.revenuePricePerStockUnit())
                 : line).toList();
-            return new View(r.id,r.fileName,r.period,r.startDate,r.endDate,r.status,r.uploadedAt,r.appliedAt,r.rowCount,r.productCount,
+            return new View(r.id,r.fileName,r.format==null?SalesReport.Format.CSV:r.format,r.period,r.startDate,r.endDate,r.status,r.uploadedAt,r.appliedAt,r.rowCount,r.productCount,
                 lines,json.readValue(r.errorsJson,new TypeReference<List<String>>(){}));
         }
         catch(Exception e){throw new IllegalStateException(e);}
@@ -48,7 +52,7 @@ public class SalesReportController {
     @GetMapping public List<View> list(){return reports.findAllByOrderByUploadedAtDescIdDesc().stream().map(this::view).toList();}
     @GetMapping("/{id}/file") public org.springframework.http.ResponseEntity<byte[]> file(@PathVariable Long id) {
         SalesReport r=reports.findById(id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"Reporte inexistente"));
-        return org.springframework.http.ResponseEntity.ok().header("Content-Type","text/csv; charset=UTF-8")
+        return org.springframework.http.ResponseEntity.ok().header("Content-Type",r.format==SalesReport.Format.PRODUCT_MIX?"application/zip":"text/csv; charset=UTF-8")
             .header("Content-Disposition",org.springframework.http.ContentDisposition.attachment().filename(r.fileName,StandardCharsets.UTF_8).build().toString())
             .header("Cache-Control","private, no-store").body(r.csvData);
     }
@@ -62,7 +66,7 @@ public class SalesReportController {
         SalesReport report=reports.findByImportKey(key).orElseGet(SalesReport::new);
         if(report.id!=null&&report.status!=SalesReport.Status.REJECTED) throw new ResponseStatusException(HttpStatus.CONFLICT,"Este archivo ya se cargó para ese período; consulta el historial");
         report.rowCount=0;report.productCount=0;report.uploadedAt=Instant.now();report.csvData=bytes;
-        report.period=period;report.startDate=startDate;report.endDate=end;report.importKey=key;
+        report.format=SalesReport.Format.CSV;report.period=period;report.startDate=startDate;report.endDate=end;report.importKey=key;
         report.fileName=Optional.ofNullable(file.getOriginalFilename()).orElse("ventas.csv").replaceAll(".*[\\\\/]", "");
         if(report.fileName.length()>255)report.fileName=report.fileName.substring(0,255);
         List<String> errors=new ArrayList<>();List<Line> lines=new ArrayList<>();
@@ -123,6 +127,127 @@ public class SalesReportController {
         report.status=errors.isEmpty()?SalesReport.Status.READY:SalesReport.Status.REJECTED;
         report.linesJson=json.writeValueAsString(lines);report.errorsJson=json.writeValueAsString(errors);
         return view(reports.save(report));
+    }
+    public record Component(Long productId,BigDecimal stockUnitsPerSale) {}
+    public record Recipe(String itemName,boolean ignored,List<Component> components) {}
+    public record MixItem(String itemName,BigDecimal sold,Recipe recipe) {}
+    public record MixPreview(List<MixItem> items) {}
+
+    @PostMapping(value="/product-mix/preview",consumes="multipart/form-data")
+    public MixPreview previewProductMix(@RequestParam MultipartFile file) throws Exception {
+        List<MixItem> items=productMixItems(mixBytes(file));
+        Map<String,Recipe> saved=new HashMap<>();
+        for(SalesItemRecipe entry:recipes.findAll())saved.put(entry.itemName,json.readValue(entry.recipeJson,Recipe.class));
+        return new MixPreview(items.stream().map(item->new MixItem(item.itemName(),item.sold(),saved.get(item.itemName()))).toList());
+    }
+
+    @PostMapping(value="/product-mix",consumes="multipart/form-data") @ResponseStatus(HttpStatus.CREATED) @Transactional
+    public View uploadProductMix(@RequestParam MultipartFile file,@RequestParam SalesReport.Period period,
+                                 @RequestParam LocalDate startDate,@RequestParam String mappings) throws Exception {
+        byte[] bytes=mixBytes(file);
+        List<MixItem> items=productMixItems(bytes);
+        if(period==SalesReport.Period.MONTHLY)startDate=startDate.withDayOfMonth(1);
+        LocalDate end=switch(period){case DAILY->startDate;case WEEKLY->startDate.plusDays(6);case MONTHLY->startDate.plusMonths(1).minusDays(1);};
+        String key=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(concat(bytes,(period+":"+startDate).getBytes(StandardCharsets.UTF_8))));
+        SalesReport report=reports.findByImportKey(key).orElseGet(SalesReport::new);
+        if(report.id!=null&&report.status!=SalesReport.Status.REJECTED)throw new ResponseStatusException(HttpStatus.CONFLICT,"Este archivo ya se cargó para ese período; consulta el historial");
+        List<Recipe> submitted;
+        try{submitted=json.readValue(mappings,new TypeReference<List<Recipe>>(){});}catch(Exception e){throw bad("Mapeo de productos inválido");}
+        if(submitted==null||submitted.size()!=items.size())throw bad("Decide cómo tratar cada ítem vendido");
+        Map<String,Recipe> byName=new HashMap<>();
+        for(Recipe recipe:submitted)if(recipe==null||recipe.itemName()==null||byName.putIfAbsent(recipe.itemName(),recipe)!=null)throw bad("Mapeo duplicado o inválido");
+        Map<Long,Product> catalog=new HashMap<>();
+        for(Product product:products.findAll())catalog.put(product.getId(),product);
+        Map<Long,Line> grouped=new LinkedHashMap<>();
+        List<String> errors=new ArrayList<>();
+        for(MixItem item:items) {
+            Recipe recipe=byName.get(item.itemName());
+            if(recipe==null){errors.add("Falta asignar: "+item.itemName());continue;}
+            if(recipe.ignored()){
+                if(recipe.components()!=null&&!recipe.components().isEmpty())errors.add("El ítem omitido tiene productos: "+item.itemName());
+                continue;
+            }
+            if(recipe.components()==null||recipe.components().isEmpty()){errors.add("Falta consumo por venta: "+item.itemName());continue;}
+            Set<Long> used=new HashSet<>();
+            for(Component component:recipe.components()) {
+                Product product=component==null?null:catalog.get(component.productId());
+                BigDecimal amount=component==null?null:component.stockUnitsPerSale();
+                if(product==null||!product.isActive()||amount==null||amount.signum()<=0||amount.scale()>6||!used.add(product.getId())) {
+                    errors.add("Producto o consumo inválido para "+item.itemName());continue;
+                }
+                BigDecimal decrease=item.sold().multiply(amount).setScale(6,java.math.RoundingMode.HALF_UP);
+                if(decrease.precision()-decrease.scale()>12){errors.add("Cantidad demasiado grande para "+item.itemName());continue;}
+                try {
+                    int volume=capacity(product);
+                    String unit="keg".equals(product.getUnit())?"L":product.getUnit();
+                    BigDecimal soldMl="bottle".equalsIgnoreCase(unit)?BigDecimal.ZERO:decrease.multiply(BigDecimal.valueOf(volume));
+                    BigDecimal price="keg".equals(product.getUnit())?product.getSellingPrice().divide(BigDecimal.valueOf(product.getKegSizeLitres()),java.math.MathContext.DECIMAL64):product.getSellingPrice();
+                    Line previous=grouped.get(product.getId());
+                    grouped.put(product.getId(),previous==null
+                        ?new Line(product.getId(),product.getName(),product.getSku(),item.sold(),soldMl,decrease,unit,volume,price)
+                        :new Line(product.getId(),product.getName(),product.getSku(),previous.sold().add(item.sold()),previous.soldMl().add(soldMl),previous.stockDecrease().add(decrease),unit,volume,price));
+                }catch(Exception e){errors.add(message(e));}
+            }
+        }
+        for(Line line:grouped.values())if(line.stockDecrease().compareTo(catalog.get(line.productId()).getStock())>0)errors.add("Stock insuficiente para "+line.productName());
+        report.fileName=Optional.ofNullable(file.getOriginalFilename()).orElse("ProductMix.zip").replaceAll(".*[\\\\/]","");
+        if(report.fileName.length()>255)report.fileName=report.fileName.substring(0,255);
+        report.csvData=bytes;report.importKey=key;report.format=SalesReport.Format.PRODUCT_MIX;
+        report.period=period;report.startDate=startDate;report.endDate=end;report.uploadedAt=Instant.now();report.appliedAt=null;
+        report.rowCount=items.size();report.productCount=grouped.size();
+        if(overlap(report))errors.add("Este período se superpone con un reporte ya aplicado");
+        report.status=errors.isEmpty()?SalesReport.Status.READY:SalesReport.Status.REJECTED;
+        report.linesJson=json.writeValueAsString(grouped.values());report.errorsJson=json.writeValueAsString(errors);
+        if(errors.isEmpty())for(Recipe recipe:submitted){
+            SalesItemRecipe entry=recipes.findByItemName(recipe.itemName()).orElseGet(SalesItemRecipe::new);
+            entry.itemName=recipe.itemName();entry.recipeJson=json.writeValueAsString(recipe);recipes.save(entry);
+        }
+        return view(reports.save(report));
+    }
+
+    private byte[] mixBytes(MultipartFile file) throws Exception {
+        if(file.isEmpty()||file.getSize()>2*1024*1024)throw bad("Selecciona un ZIP ProductMix de hasta 2 MB");
+        byte[] bytes=file.getBytes();
+        if(bytes.length<4||bytes[0]!='P'||bytes[1]!='K')throw bad("El archivo no es un ZIP ProductMix");
+        return bytes;
+    }
+    private List<MixItem> productMixItems(byte[] bytes) throws Exception {
+        String contents=null;int entries=0,totalBytes=0;
+        try(ZipInputStream zip=new ZipInputStream(new ByteArrayInputStream(bytes),StandardCharsets.UTF_8)){
+            ZipEntry entry;
+            while((entry=zip.getNextEntry())!=null){
+                if(++entries>20)throw bad("El ZIP contiene demasiados archivos");
+                byte[] data=zip.readNBytes(2*1024*1024+1);
+                totalBytes+=data.length;
+                if(data.length>2*1024*1024||totalBytes>4*1024*1024)throw bad("El ZIP descomprimido supera el límite permitido");
+                if(entry.getName().equalsIgnoreCase("Items.csv")){
+                    if(contents!=null)throw bad("El ZIP contiene varios Items.csv");
+                    contents=StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(data)).toString().replaceFirst("^\\uFEFF","");
+                }
+                zip.closeEntry();
+            }
+        }catch(ResponseStatusException e){throw e;}catch(Exception e){throw bad("ZIP ProductMix inválido o ilegible");}
+        if(contents==null)throw bad("El ZIP debe incluir Items.csv");
+        List<List<String>> rows=parse(contents);
+        if(rows.isEmpty())throw bad("Items.csv está vacío");
+        List<String> headers=rows.get(0).stream().map(this::normalize).toList();
+        int item=column(headers,"item"),qty=column(headers,"qty_sold");
+        if(item<0||qty<0)throw bad("Items.csv necesita Item y Qty sold");
+        Map<String,BigDecimal> totals=new LinkedHashMap<>();
+        for(int i=1;i<rows.size();i++){
+            List<String> row=rows.get(i);
+            if(row.stream().allMatch(String::isBlank))continue;
+            if(row.size()!=headers.size())throw bad("Fila "+(i+1)+": cantidad de columnas incorrecta");
+            String name=row.get(item).trim();
+            if(name.isEmpty())continue; // ProductMix summary row.
+            if(name.length()>255)throw bad("Fila "+(i+1)+": nombre demasiado largo");
+            BigDecimal sold;
+            try{sold=decimal(row.get(qty));}catch(Exception e){throw bad("Fila "+(i+1)+": cantidad inválida");}
+            if(sold.signum()<0||sold.scale()>3)throw bad("Fila "+(i+1)+": cantidad fuera de rango");
+            if(sold.signum()>0)totals.merge(name,sold,BigDecimal::add);
+        }
+        if(totals.isEmpty())throw bad("Items.csv no contiene ventas");
+        return totals.entrySet().stream().map(e->new MixItem(e.getKey(),e.getValue(),null)).toList();
     }
     @PostMapping("/{id}/apply") @Transactional(isolation=Isolation.READ_COMMITTED) public View apply(@PathVariable Long id) {
         SalesReport r=reports.locked(id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"Reporte inexistente"));

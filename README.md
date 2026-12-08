@@ -344,6 +344,17 @@ No se permite cargar de nuevo el mismo archivo para un período listo/aplicado, 
 
 API autenticada: `GET /api/sales-reports`, `POST /api/sales-reports` (multipart: `file`, `period=DAILY|WEEKLY|MONTHLY`, `startDate=YYYY-MM-DD`), `POST /api/sales-reports/{id}/apply` y `GET /api/sales-reports/{id}/file`. Escrituras requieren CSRF. Para MySQL existente aplica una sola vez `database/migrations/006_sales_reports.sql` después de 005; la instalación nueva ya incluye esta estructura. La demo H2 también pierde reportes al reiniciar.
 
+### Importar ProductMix
+
+La misma sección admite los ZIP ProductMix exportados por el sistema de ventas (hasta 2 MB). El ZIP debe contener `Items.csv` con las columnas `Item` y `Qty sold`; los demás CSV del ZIP no se usan para calcular consumo. La fila de totales sin nombre y los ítems con cantidad cero se omiten. Selecciona el período y revisa la fecha de inicio; si el nombre sigue el patrón `ProductMix_YYYY-MM-DD_YYYY-MM-DD.zip`, la interfaz propone la primera fecha. Para un mes se usa el mes calendario de esa fecha.
+
+ProductMix **no contiene SKU ni mililitros por venta**. Después de elegir el ZIP, vincula cada nombre de menú con uno o más productos del catálogo e indica cuántas unidades de stock consume **una** venta. Para cerveza en keg, la unidad de stock es litro (por ejemplo, una pinta de 500 ml consume `0.5` L); para botella es botella (un cóctel que usa 1/4 de botella consume `0.25`). Un cóctel puede tener varios ingredientes. Marca explícitamente `Sin stock` los ítems que no deban descontar inventario, como comida o servicios. La carga se bloquea mientras quede algún ítem sin decidir. Revisa los mapeos guardados antes de reutilizarlos en meses posteriores; se guardan en la base de datos cuando el reporte queda listo.
+
+Al subir, el servidor valida productos activos, cantidades, stock disponible y solapamientos, guarda el ZIP original y crea un reporte `READY` o `REJECTED`. **Subir no descuenta stock**: abre el detalle y pulsa **Aplicar ventas al stock** para hacerlo en una transacción. Los reportes ProductMix se muestran en el mismo historial que los CSV y permiten descargar su ZIP original. Un mismo archivo/período no se aplica dos veces. El valor de ventas del dashboard sigue siendo una estimación a partir del precio configurado en los productos, no la columna `Net item amt` de ProductMix.
+
+API autenticada adicional: `POST /api/sales-reports/product-mix/preview` (multipart: `file` ZIP) devuelve los ítems y mapeos guardados; `POST /api/sales-reports/product-mix` recibe `file`, `period`, `startDate` y `mappings` (JSON con una decisión por ítem: `itemName`, `ignored`, `components` con `productId` y `stockUnitsPerSale`).
+Con la configuración actual de JPA (`ddl-auto: update`), la columna de formato del reporte y la tabla `sales_item_recipes` se crean al iniciar la aplicación.
+
 ## Compilación y pruebas
 
 Desde la raíz:

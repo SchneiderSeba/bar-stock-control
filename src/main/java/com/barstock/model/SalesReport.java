@@ -7,8 +7,10 @@ public class SalesReport {
     @com.fasterxml.jackson.annotation.JsonIgnore @org.hibernate.annotations.JdbcTypeCode(org.hibernate.type.SqlTypes.LONGVARBINARY) public byte[] csvData;
     public enum Period { DAILY,WEEKLY,MONTHLY }
     public enum Status { READY,REJECTED,APPLIED }
+    public enum Format { CSV, PRODUCT_MIX }
     @Id @GeneratedValue(strategy=GenerationType.IDENTITY) public Long id;
     @Column(nullable=false,length=255) public String fileName;
+    @Enumerated(EnumType.STRING) public Format format=Format.CSV;
     @Column(nullable=false,unique=true,length=64) public String importKey;
     @Enumerated(EnumType.STRING) @Column(nullable=false) public Period period;
     @Column(nullable=false) public LocalDate startDate;
