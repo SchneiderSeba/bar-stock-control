@@ -8,6 +8,16 @@ El reparto se organiza en períodos de 14 días que comienzan un lunes. Crea emp
 
 Un período comienza como `DRAFT`, puede pasar a `CONFIRMED` tras revisar el reparto y luego a `PAID`. Las entradas no se editan tras la confirmación. Los empleados, días, horas y estados se guardan en la base configurada para la aplicación: PostgreSQL con el perfil `postgres`, o H2 temporal en el inicio rápido. La hoja `Costs` y la hoja `Hourly Spread` del Excel de referencia no forman parte de esta sección.
 
+## Dashboard general y turnos
+
+En **General Management → Turnos y horas** se registran las horas reales de cada empleado y día, con una nota opcional. La vista muestra un rango de 14 días y permite corregir un registro existente. Los empleados se administran en Cash Tip Payout. Las horas se guardan en la tabla `shift_entries` y no modifican automáticamente un reparto confirmado.
+
+En un período de Cash Tip Payout que esté en `DRAFT`, **Copiar horas de turnos** lleva al reparto las horas registradas dentro de sus 14 días. Solo rellena celdas que aún no tienen horas en el reparto; conserva las correcciones manuales y puede ejecutarse de nuevo sin duplicar registros. Después se revisa el reparto y se confirma como antes.
+
+**General Management → Dashboard** resume los repartos en borrador, los confirmados pendientes de pago, el efectivo asignado, las horas reales de los últimos 14 días y los empleados con horas. Los enlaces a pendientes abren su período concreto. El cierre de caja no aparece todavía porque ese módulo no está implementado.
+
+API autenticada adicional: `GET /api/general/shifts?startDate=YYYY-MM-DD&endDate=YYYY-MM-DD` (máximo 91 días), `PUT /api/general/shifts` (`employeeId`, `day`, `hours` de 0 a 24 y `note` opcional), y `POST /api/tips/periods/{id}/import-shifts`. Con `ddl-auto: update`, JPA crea la tabla nueva al iniciar la app.
+
 Aplicación para administrar el stock de un bar, los precios de sus productos y las facturas de proveedores. Backend en Java 17 con Spring Boot y frontend en React + TypeScript.
 
 ## Comparaciones del dashboard

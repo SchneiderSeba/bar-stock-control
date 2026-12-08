@@ -20,8 +20,9 @@ public class TipController {
     private final TipPeriodRepository periods;
     private final TipDayRepository days;
     private final TipHoursRepository shifts;
-    public TipController(TipEmployeeRepository employees, TipPeriodRepository periods, TipDayRepository days, TipHoursRepository shifts) {
-        this.employees=employees;this.periods=periods;this.days=days;this.shifts=shifts;
+    private final ShiftEntryRepository actualShifts;
+    public TipController(TipEmployeeRepository employees, TipPeriodRepository periods, TipDayRepository days, TipHoursRepository shifts,ShiftEntryRepository actualShifts) {
+        this.employees=employees;this.periods=periods;this.days=days;this.shifts=shifts;this.actualShifts=actualShifts;
     }
     public record EmployeeInput(@NotBlank @Size(max=140) String name, @NotNull TipEmployee.Team team, boolean active) {}
     public record PeriodInput(@NotNull LocalDate startDate) {}
@@ -58,6 +59,14 @@ public class TipController {
         TipPeriod p=draft(id);checkDay(p,input.day());TipEmployee e=employees.findById(input.employeeId()).orElseThrow(()->missing("Empleado"));
         TipHours h=shifts.findByPeriodIdAndEmployeeIdAndDay(id,e.getId(),input.day()).orElseGet(TipHours::new);
         h.setPeriod(p);h.setDay(input.day());h.setEmployee(e);h.setHours(input.hours().setScale(2,RoundingMode.UNNECESSARY));shifts.save(h);return view(p);
+    }
+    @PostMapping("/periods/{id}/import-shifts") @Transactional public PeriodView importShifts(@PathVariable Long id){
+        TipPeriod p=draft(id);
+        for(ShiftEntry entry:actualShifts.findByDayBetweenOrderByDayAscEmployeeNameAsc(p.getStartDate(),p.getStartDate().plusDays(13))){
+            if(entry.getHours().signum()==0||shifts.findByPeriodIdAndEmployeeIdAndDay(id,entry.getEmployee().getId(),entry.getDay()).isPresent())continue;
+            TipHours hours=new TipHours();hours.setPeriod(p);hours.setEmployee(entry.getEmployee());hours.setDay(entry.getDay());hours.setHours(entry.getHours());shifts.save(hours);
+        }
+        return view(p);
     }
     @PostMapping("/periods/{id}/confirm") @Transactional public PeriodView confirm(@PathVariable Long id){
         TipPeriod p=draft(id);PeriodView result=view(p);if(!result.errors().isEmpty())throw bad(String.join("; ",result.errors()));

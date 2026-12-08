@@ -14,5 +14,6 @@ export type ProductMixRecipe={itemName:string;ignored:boolean;components:{produc
 export type ProductMixPreview={items:{itemName:string;sold:number;recipe:ProductMixRecipe|null}[]}
 export type CsvPreview={items:{sku:string;name:string;sold:number;recipeId:number|null;matchesProduct:boolean}[]}
 export type TipEmployee={id:number;name:string;team:'FLOOR'|'KITCHEN'|'MANAGER';active:boolean}
+export type ShiftEntry={id:number;employeeId:number;employeeName:string;day:string;hours:number;note?:string}
 export type TipWeek={cash:number;floorPool:number;kitchenPool:number;rounded:number;remainder:number}
 export type TipPeriod={id:number;startDate:string;status:'DRAFT'|'CONFIRMED'|'PAID';days:{day:string;cash:number}[];hours:{day:string;employeeId:number;hours:number}[];week1:TipWeek;week2:TipWeek;payouts:{employeeId:number;name:string;team:TipEmployee['team'];week1Hours:number;week2Hours:number;week1Exact:number;week2Exact:number;week1Cash:number;week2Cash:number}[];errors:string[]}

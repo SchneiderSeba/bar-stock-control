@@ -40,4 +40,28 @@ class TipPayoutIntegrationTests {
             .andExpect(status().isBadRequest());
         mvc.perform(post(base+"/pay").with(csrf())).andExpect(status().isOk()).andExpect(jsonPath("$.status").value("PAID"));
     }
+    @Test void recordedShiftsPrefillOnlyMissingTipHours() throws Exception {
+        long floor=postJson("/api/tips/employees","{\"name\":\"Shift floor\",\"team\":\"FLOOR\",\"active\":true}").get("id").asLong();
+        long kitchen=postJson("/api/tips/employees","{\"name\":\"Shift kitchen\",\"team\":\"KITCHEN\",\"active\":true}").get("id").asLong();
+        long period=postJson("/api/tips/periods","{\"startDate\":\"2030-01-21\"}").get("id").asLong();
+        String shift="/api/general/shifts";
+        mvc.perform(put(shift).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"employeeId\":"+floor+",\"day\":\"2030-01-21\",\"hours\":8}"))
+            .andExpect(status().isOk());
+        mvc.perform(put(shift).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"employeeId\":"+kitchen+",\"day\":\"2030-01-21\",\"hours\":5}"))
+            .andExpect(status().isOk());
+        mvc.perform(put(shift).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"employeeId\":"+floor+",\"day\":\"2030-01-21\",\"hours\":25}"))
+            .andExpect(status().isBadRequest());
+        mvc.perform(get(shift).param("startDate","2030-01-21").param("endDate","2030-02-03"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2));
+        mvc.perform(put("/api/tips/periods/"+period+"/hours").with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"day\":\"2030-01-21\",\"employeeId\":"+floor+",\"hours\":3}"))
+            .andExpect(status().isOk());
+        for(int i=0;i<2;i++)mvc.perform(post("/api/tips/periods/"+period+"/import-shifts").with(csrf()))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.hours.length()").value(2));
+        JsonNode result=json.readTree(mvc.perform(get("/api/tips/periods")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).get(0);
+        for(JsonNode hours:result.get("hours")){
+            if(hours.get("employeeId").asLong()==floor)org.junit.jupiter.api.Assertions.assertEquals(3,hours.get("hours").asInt());
+            if(hours.get("employeeId").asLong()==kitchen)org.junit.jupiter.api.Assertions.assertEquals(5,hours.get("hours").asInt());
+        }
+    }
 }
