@@ -7,9 +7,9 @@ test('uses a saved theme before the system preference',()=>{
  assert.equal(resolveTheme('dark',false),'dark')
 })
 
-test('uses the system preference when no valid theme is saved',()=>{
+test('uses the new dark design when no valid theme is saved',()=>{
  assert.equal(resolveTheme(null,true),'dark')
- assert.equal(resolveTheme('unknown',false),'light')
+ assert.equal(resolveTheme('unknown',false),'dark')
 })
 
 test('toggles between light and dark themes',()=>{

@@ -19,4 +19,6 @@ El selector de turnos lee empleados desde `GET /api/general/employees`. La creac
 
 Las metas globales se guardan en `labor_targets` mediante `GET/PUT /api/general/labor-targets`: una fila por lunes de semana y otra por primer día de mes, con `expectedHours`. La vista suma las horas de todos los empleados en cada período, indica horas faltantes o excedidas, y muestra el porcentaje de cumplimiento en el tooltip. La meta semanal se elige con fecha dentro del calendario visible; la mensual corresponde al mes visible. El costo asignado suma horas × costo horario vigente del empleado.
 
+La interfaz muestra ambas metas en tarjetas de resumen con progreso, horas restantes y coste. Al pulsar «Objetivo» se abren los formularios de edición semanal y mensual; «Cerrar objetivos» vuelve al calendario compacto. Estos controles usan los mismos endpoints y tablas indicados arriba.
+
 La edición de horas reales no cambia automáticamente horas de repartos ya creados ni su estado. `POST /api/tips/periods/{id}/import-shifts` copia horas positivas de los 14 días a un período `DRAFT` solo donde aún no existe `TipHours`; repetirlo no duplica filas y conserva las ediciones manuales. Estas horas también alimentan el dashboard general.

@@ -1,0 +1,63 @@
+[data-theme=dark]{--ink:#f4f7f2;--green:#c7fa4d;--lime:#c7fa4d;--cream:#0b110e;--line:#26312b;--muted:#9aaba0;color:#f4f7f2;background:#0b110e}
+[data-theme=dark] body,[data-theme=dark] .app-shell{background:#0b110e;color:var(--ink)}
+[data-theme=dark] aside{background:#080e0b;border-right:1px solid #202b25;padding:24px 12px;width:250px}
+[data-theme=dark] .app-shell{grid-template-columns:250px minmax(0,1fr)}
+[data-theme=dark] .brand{padding:0 7px 28px;gap:12px}
+[data-theme=dark] .brand-mark{width:40px;height:40px;border-radius:14px;transform:none;font-size:19px}
+[data-theme=dark] .brand strong{font-size:16px;line-height:1.2}
+[data-theme=dark] .brand small{font-size:12px;color:#97a79d}
+[data-theme=dark] .management-switch{display:flex;flex-direction:column;gap:5px;margin:12px 0 15px}
+[data-theme=dark] .management-switch a{color:#97a79d;text-decoration:none;padding:9px 12px;border-radius:10px;font-size:11px;font-weight:700;letter-spacing:.7px;text-transform:uppercase}
+[data-theme=dark] .management-switch a.selected{background:#1b2920;color:var(--lime)}
+[data-theme=dark] nav a{min-height:42px;padding:10px 12px;border-radius:13px;color:#e5ebe5;font-size:13px}
+[data-theme=dark] nav a.active,[data-theme=dark] nav a.active:hover{background:var(--lime);color:#10170d}
+[data-theme=dark] nav a span{font-size:17px}
+[data-theme=dark] main{max-width:none;padding:0 32px 48px;min-width:0}
+[data-theme=dark] header{height:100px;border-bottom:0;margin-bottom:16px}
+[data-theme=dark] header p{color:#98a99e;font-size:11px;letter-spacing:1.4px;margin-bottom:3px}
+[data-theme=dark] header h1{font-size:30px;letter-spacing:-.9px}
+[data-theme=dark] .theme-toggle{border:0;background:transparent;color:#e9f1e8;padding:0 8px;font-size:0}
+[data-theme=dark] .theme-toggle>span:first-child{font-size:21px}
+[data-theme=dark] .theme-toggle>span:last-child{display:none}
+[data-theme=dark] .card,[data-theme=dark] .metric,[data-theme=dark] .table-wrap,[data-theme=dark] .supplier-grid article,[data-theme=dark] .monthly-overview,[data-theme=dark] .comparison-overview,[data-theme=dark] .auth-card{background:#131c17;border:1px solid var(--line);border-radius:20px;box-shadow:none;color:var(--ink)}
+[data-theme=dark] .card{padding:20px}
+[data-theme=dark] .primary{background:var(--lime);color:#10170d;border-radius:10px}
+[data-theme=dark] .primary:hover{background:#dbff83}
+[data-theme=dark] .ghost,[data-theme=dark] .secondary{background:#1b2620;color:#e7eee8;border:1px solid #2a382f;border-radius:10px}
+[data-theme=dark] .ghost:hover,[data-theme=dark] .secondary:hover{background:#29392e}
+[data-theme=dark] .search,[data-theme=dark] input,[data-theme=dark] select,[data-theme=dark] textarea{background:#0e1611;color:var(--ink);border-color:#314038}
+[data-theme=dark] .search input{border:0;background:transparent}
+[data-theme=dark] .modal{background:#141e18;border:1px solid #35443a;color:var(--ink)}
+[data-theme=dark] th{background:#19251d;color:#b1c0b3}
+[data-theme=dark] td{border-color:#29362d}
+[data-theme=dark] .hero{background:#17291d;border:1px solid #344d37}
+[data-theme=dark] .hero h2 em{color:var(--lime)}
+[data-theme=dark] .status.good{background:#263e29;color:#c7fa4d}
+[data-theme=dark] .status.pending{background:#443b20;color:#f3d87c}
+[data-theme=dark] .status.low{background:#482a25;color:#ffaf95}
+[data-theme=dark] :is(button,a,input,select,textarea):focus-visible{outline:2px solid var(--lime);outline-offset:2px}
+.general-page:has(.shift-summary){display:flex;flex-direction:column;gap:22px}
+.general-page:has(.shift-summary)>.grid-two:has(.shift-summary){order:0;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.general-page:has(.shift-summary)>.general-range{order:1;margin:0;justify-content:flex-end}
+.general-page:has(.shift-summary)>.general-range h2{margin-right:auto;text-transform:capitalize}
+.general-page:has(.shift-summary)>.card:has(.labor-calendar){order:2}
+.general-page:has(.shift-summary)>.grid-two:has(.general-target){order:3}
+.general-page:has(.shift-summary)>.section-copy{order:4}
+.shift-summary{min-height:185px;display:flex;flex-direction:column}
+.shift-summary-head,.shift-summary-foot{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.shift-summary-head>div{display:grid;gap:2px}.shift-summary-head strong{font-size:14px}.shift-summary-head small{color:var(--muted);font-size:12px}
+.shift-goal-pill{border:0;border-radius:10px;background:#202c24;color:var(--ink);padding:9px 12px;font-size:11px;font-weight:700;cursor:pointer;white-space:nowrap}
+.shift-goal-pill:hover{background:#324333}
+.shift-summary-number{margin:17px 0 10px}.shift-summary-number strong{font-size:36px;letter-spacing:-1.6px;line-height:1}.shift-summary-number span{color:var(--muted);font-size:15px}
+.shift-progress{height:8px;background:#1f2922;border-radius:9px;overflow:hidden}.shift-progress span{display:block;height:100%;background:var(--lime);border-radius:9px}
+.shift-summary-foot{margin-top:12px;color:var(--muted);font-size:12px}.shift-summary-foot b{color:var(--ink)}
+.general-page:has(.shift-summary)>.card:has(.labor-calendar){padding:24px;border-radius:22px}
+.general-page:has(.shift-summary)>.card:has(.labor-calendar)>h3{font-size:19px;margin:0 0 7px;text-transform:capitalize}
+.general-page:has(.shift-summary)>.card:has(.labor-calendar)>.section-copy{font-size:11px;margin:0 0 18px}
+.labor-calendar{gap:7px}.labor-calendar>strong{color:var(--muted);text-transform:uppercase;font-size:11px;font-weight:600;letter-spacing:.5px}
+.labor-day{min-height:94px;border-color:#26312b;border-radius:16px;padding:11px;background:#0d1410}
+.labor-day.outside{opacity:.42}.labor-day-head b{font-size:12px}.labor-day-head button{font-size:19px;color:#9eb19e;line-height:1}
+.labor-shift{background:#202b22;border:0;border-left:2px solid var(--lime);border-radius:9px;padding:7px;color:var(--ink);font-size:10px;align-items:center}
+.labor-shift span{color:#a7baa8;white-space:nowrap}.labor-shift:hover{background:#2b3c2b}
+@media(max-width:900px){.general-page:has(.shift-summary)>.grid-two:has(.shift-summary){grid-template-columns:1fr}}
+@media(max-width:720px){[data-theme=dark] .app-shell{display:block}[data-theme=dark] aside{position:static;width:auto;padding:14px}[data-theme=dark] main{padding:0 15px 32px}[data-theme=dark] header{height:auto;min-height:84px;gap:10px}[data-theme=dark] header h1{font-size:24px}.general-page:has(.shift-summary)>.general-range{justify-content:flex-start}.general-page:has(.shift-summary)>.general-range h2{width:100%;font-size:20px}.general-page:has(.shift-summary)>.card:has(.labor-calendar){overflow:auto}}
