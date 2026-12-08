@@ -70,6 +70,8 @@ class TipPayoutIntegrationTests {
         mvc.perform(put("/api/general/employees/"+id).with(csrf()).contentType(MediaType.APPLICATION_JSON)
             .content("{\"name\":\"Alex\",\"team\":\"FLOOR\",\"sector\":\"MANAGERS\",\"position\":\"Lead\",\"hourlyCost\":20,\"active\":true}"))
             .andExpect(status().isOk()).andExpect(jsonPath("$.position").value("Lead"));
+        mvc.perform(get("/api/general/employees/"+id)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.sector").value("MANAGERS")).andExpect(jsonPath("$.hourlyCost").value(20));
         mvc.perform(put("/api/general/labor-targets").with(csrf()).contentType(MediaType.APPLICATION_JSON)
             .content("{\"periodType\":\"WEEK\",\"startDate\":\"2031-01-06\",\"expectedHours\":120}"))
             .andExpect(status().isOk()).andExpect(jsonPath("$.expectedHours").value(120));

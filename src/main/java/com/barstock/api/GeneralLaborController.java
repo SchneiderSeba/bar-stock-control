@@ -18,6 +18,7 @@ public class GeneralLaborController {
     public GeneralLaborController(TipEmployeeRepository employees,LaborTargetRepository targets,TipPeriodRepository periods,TipHoursRepository tipHours){this.employees=employees;this.targets=targets;this.periods=periods;this.tipHours=tipHours;}
     public record EmployeeInput(@NotBlank @Size(max=140) String name,@NotNull TipEmployee.Team team,@NotNull TipEmployee.Sector sector,@Size(max=120) String position,@Email @Size(max=180) String email,@Size(max=60) String phone,@DecimalMin("0") @Digits(integer=8,fraction=2) BigDecimal hourlyCost,boolean active){}
     @GetMapping("/employees") public List<TipEmployee> employees(){return employees.findAllByOrderByNameAsc();}
+    @GetMapping("/employees/{id}") public TipEmployee employee(@PathVariable Long id){return employees.findById(id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"Empleado inexistente"));}
     @PostMapping("/employees") @ResponseStatus(HttpStatus.CREATED) public TipEmployee create(@Valid @RequestBody EmployeeInput input){return employees.save(copy(new TipEmployee(),input));}
     @PutMapping("/employees/{id}") @Transactional public TipEmployee update(@PathVariable Long id,@Valid @RequestBody EmployeeInput input){
         TipEmployee employee=employees.findById(id).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"Empleado inexistente"));

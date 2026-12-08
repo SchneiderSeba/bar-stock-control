@@ -1,0 +1,27 @@
+# Empleados
+
+## Código y rutas
+
+La sección **General Management → Empleados** vive en `/general/employees`. [`GeneralEmployees.tsx`](../../../frontend/src/GeneralEmployees.tsx) muestra el listado, el formulario de alta (`/general/employees/new`) y la ficha individual (`/general/employees/:id`). [`App.tsx`](../../../frontend/src/App.tsx) configura navegación y rutas; [`SpaController.java`](../../../src/main/java/com/barstock/config/SpaController.java) permite abrirlas directamente.
+
+[`api.ts`](../../../frontend/src/api.ts) llama a `GET/POST /api/general/employees` y `GET/PUT /api/general/employees/{id}` de [`GeneralLaborController.java`](../../../src/main/java/com/barstock/api/GeneralLaborController.java). Todos los datos se guardan en la entidad [`TipEmployee.java`](../../../src/main/java/com/barstock/model/TipEmployee.java): nombre, puesto, sector (`MANAGERS`, `BAR`, `FLOOR`), equipo de propinas (`MANAGER`, `FLOOR`, `KITCHEN`), email, teléfono, costo horario y estado activo.
+
+## Flujo de datos
+
+```mermaid
+flowchart LR
+  A[Lista de empleados] --> B[GET /api/general/employees]
+  B --> C[(tip_employee)]
+  A --> D[Ficha individual]
+  D --> E[GET /api/general/employees/id]
+  E --> C
+  D --> F[Editar ficha / crear empleado]
+  F --> G[POST o PUT /api/general/employees]
+  G --> C
+  C --> H[Turnos: selector y costo horario]
+  C --> I[Cash Tip Payout: equipo y estado]
+```
+
+El listado enlaza a cada ficha. La ficha muestra todos los campos guardados, permite editarlos y consulta `GET /api/general/shifts` para mostrar los turnos de los últimos 90 días del empleado. La creación se realiza solo aquí. Turnos y horas y Cash Tip Payout enlazan a esta sección, sin formularios duplicados.
+
+El backend valida campos y conserva el ID al editar. Si el empleado aparece en un reparto confirmado, impide cambiar su nombre o equipo de propinas; los otros campos siguen editables. El equipo de propinas y el sector laboral son conceptos independientes. Desactivar un empleado lo conserva en fichas y registros históricos, pero impide asignarle turnos nuevos. El costo de turnos y dashboard usa la tarifa **actual**, sin historial de tarifas.

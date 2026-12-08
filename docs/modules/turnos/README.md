@@ -15,7 +15,7 @@ flowchart LR
 
 La vista es un calendario mensual de seis filas. Cada día muestra una tarjeta por empleado con horas positivas; al pulsarla se corrige la cantidad y nota mediante `PUT /api/general/shifts`. El botón `+` agrega un turno. Guardar 0 horas conserva el registro pero oculta la tarjeta. La API acepta un rango máximo de 91 días y hace alta o actualización por empleado y fecha; un empleado inactivo no puede recibir un registro nuevo. Los días se calculan con `Europe/Dublin`.
 
-La sección **Empleados** usa `GET/POST /api/general/employees` y `PUT /api/general/employees/{id}`. Guarda nombre, puesto, sector (`MANAGERS`, `BAR`, `FLOOR`), email, teléfono, costo horario, estado activo y el equipo que usa Cash Tip Payout. Se usa la entidad `TipEmployee`, ampliada con estos campos. Nombre y equipo de propinas no pueden cambiar si el empleado tiene repartos confirmados.
+El selector de turnos lee empleados desde `GET /api/general/employees`. La creación y edición de datos personales se trasladaron a la sección [Empleados](../empleados/README.md), enlazada desde esta pantalla. Los turnos históricos conservan su relación con el mismo ID de empleado.
 
 Las metas globales se guardan en `labor_targets` mediante `GET/PUT /api/general/labor-targets`: una fila por lunes de semana y otra por primer día de mes, con `expectedHours`. La vista suma las horas de todos los empleados en cada período, indica horas faltantes o excedidas, y muestra el porcentaje de cumplimiento en el tooltip. La meta semanal se elige con fecha dentro del calendario visible; la mensual corresponde al mes visible. El costo asignado suma horas × costo horario vigente del empleado.
 
