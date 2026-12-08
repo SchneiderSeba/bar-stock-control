@@ -48,9 +48,12 @@ class SalesReportIntegrationTests {
     private byte[] productMixZip() throws Exception {
         ByteArrayOutputStream output=new ByteArrayOutputStream();
         try(ZipOutputStream zip=new ZipOutputStream(output)){
-            zip.putNextEntry(new ZipEntry("Items.csv"));
-            zip.write(("Item,Item tags,Qty sold,Net item amt\n"+
-                ",,99,999\nPT Guinness,,2,12\nCocktail,,2,20\nFood,,3,18\n").getBytes(StandardCharsets.UTF_8));
+            zip.putNextEntry(new ZipEntry("All levels.csv"));
+            zip.write(("Type,Menu,\"Item, open item\",Qty sold\n"+
+                ",,,99\nmenuItem,FAST BAR,PT Guinness,1\nmenuItem,DRINKS (C&C),PT Guinness,1\n"+
+                "menuItem,DRINKS (C&C),Cocktail,2\nmenuItem,MISC.,Service,3\n"+
+                "menuItem,FOOD (C&C),Food,4\nmenuItem,LUNCH,Lunch,5\n"+
+                "giftCard,Gift card,Gift card,1\n").getBytes(StandardCharsets.UTF_8));
             zip.closeEntry();
             zip.putNextEntry(new ZipEntry("Total sales.csv"));zip.write("Qty sold\n7\n".getBytes(StandardCharsets.UTF_8));zip.closeEntry();
         }
@@ -65,10 +68,12 @@ class SalesReportIntegrationTests {
             .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         assertEquals(3,preview.get("items").size());
         assertEquals("PT Guinness",preview.get("items").get(0).get("itemName").asText());
+        assertEquals(2,preview.get("items").get(0).get("sold").asInt());
+        assertEquals("Service",preview.get("items").get(2).get("itemName").asText());
         String mappings="""
             [{"itemName":"PT Guinness","ignored":false,"components":[{"productId":%d,"stockUnitsPerSale":0.5}]},
              {"itemName":"Cocktail","ignored":false,"components":[{"productId":%d,"stockUnitsPerSale":0.05},{"productId":%d,"stockUnitsPerSale":0.25}]},
-             {"itemName":"Food","ignored":true,"components":[]}]
+             {"itemName":"Service","ignored":true,"components":[]}]
             """.formatted(keg,keg,bottle);
         mvc.perform(multipart("/api/sales-reports/product-mix").file(file).param("period","MONTHLY")
             .param("startDate","2032-01-04").param("mappings","[]").with(csrf())).andExpect(status().isBadRequest());
@@ -133,7 +138,7 @@ class SalesReportIntegrationTests {
         String mappings="""
             [{"itemName":"PT Guinness","ignored":false,"recipeId":%d,"components":[]},
              {"itemName":"Cocktail","ignored":true,"components":[]},
-             {"itemName":"Food","ignored":true,"components":[]}]
+             {"itemName":"Service","ignored":true,"components":[]}]
             """.formatted(recipeId);
         MockMultipartFile file=new MockMultipartFile("file","ProductMix.zip","application/zip",productMixZip());
         JsonNode report=json.readTree(mvc.perform(multipart("/api/sales-reports/product-mix").file(file)

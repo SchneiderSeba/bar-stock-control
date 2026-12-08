@@ -312,33 +312,36 @@ public class SalesReportController {
                 byte[] data=zip.readNBytes(2*1024*1024+1);
                 totalBytes+=data.length;
                 if(data.length>2*1024*1024||totalBytes>4*1024*1024)throw bad("El ZIP descomprimido supera el límite permitido");
-                if(entry.getName().equalsIgnoreCase("Items.csv")){
-                    if(contents!=null)throw bad("El ZIP contiene varios Items.csv");
+                if(entry.getName().equalsIgnoreCase("All levels.csv")){
+                    if(contents!=null)throw bad("El ZIP contiene varios All levels.csv");
                     contents=StandardCharsets.UTF_8.newDecoder().onMalformedInput(CodingErrorAction.REPORT).decode(ByteBuffer.wrap(data)).toString().replaceFirst("^\\uFEFF","");
                 }
                 zip.closeEntry();
             }
         }catch(ResponseStatusException e){throw e;}catch(Exception e){throw bad("ZIP ProductMix inválido o ilegible");}
-        if(contents==null)throw bad("El ZIP debe incluir Items.csv");
+        if(contents==null)throw bad("El ZIP debe incluir All levels.csv");
         List<List<String>> rows=parse(contents);
-        if(rows.isEmpty())throw bad("Items.csv está vacío");
+        if(rows.isEmpty())throw bad("All levels.csv está vacío");
         List<String> headers=rows.get(0).stream().map(this::normalize).toList();
-        int item=column(headers,"item"),qty=column(headers,"qty_sold");
-        if(item<0||qty<0)throw bad("Items.csv necesita Item y Qty sold");
+        int type=column(headers,"type"),menu=column(headers,"menu"),item=column(headers,"item,_open_item"),qty=column(headers,"qty_sold");
+        if(type<0||menu<0||item<0||qty<0)throw bad("All levels.csv necesita Type, Menu, Item, open item y Qty sold");
         Map<String,BigDecimal> totals=new LinkedHashMap<>();
         for(int i=1;i<rows.size();i++){
             List<String> row=rows.get(i);
             if(row.stream().allMatch(String::isBlank))continue;
             if(row.size()!=headers.size())throw bad("Fila "+(i+1)+": cantidad de columnas incorrecta");
+            if(!"menuItem".equalsIgnoreCase(row.get(type).trim()))continue;
+            String menuName=row.get(menu).trim().toUpperCase(Locale.ROOT);
+            if(menuName.startsWith("FOOD")||menuName.startsWith("LUNCH"))continue;
             String name=row.get(item).trim();
-            if(name.isEmpty())continue; // ProductMix summary row.
+            if(name.isEmpty())continue;
             if(name.length()>255)throw bad("Fila "+(i+1)+": nombre demasiado largo");
             BigDecimal sold;
             try{sold=decimal(row.get(qty));}catch(Exception e){throw bad("Fila "+(i+1)+": cantidad inválida");}
             if(sold.signum()<0||sold.scale()>3)throw bad("Fila "+(i+1)+": cantidad fuera de rango");
             if(sold.signum()>0)totals.merge(name,sold,BigDecimal::add);
         }
-        if(totals.isEmpty())throw bad("Items.csv no contiene ventas");
+        if(totals.isEmpty())throw bad("All levels.csv no contiene ventas fuera de FOOD y LUNCH");
         return totals.entrySet().stream().map(e->new MixItem(e.getKey(),e.getValue(),null)).toList();
     }
     @PostMapping("/{id}/apply") @Transactional(isolation=Isolation.READ_COMMITTED) public View apply(@PathVariable Long id) {

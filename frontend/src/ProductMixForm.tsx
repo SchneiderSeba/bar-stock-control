@@ -29,7 +29,7 @@ export default function ProductMixForm({onUploaded}:{onUploaded:(report:SalesRep
  }
  return <article className="card sales-upload">
   <div className="card-head"><h3>Cargar ProductMix</h3><span>ZIP · hasta 2 MB</span></div>
-  <p className="section-copy">El ZIP debe contener <code>Items.csv</code>. Vincula cada ítem de menú con una receta creada en la sección Recetas. También puedes conservar un mapeo directo de productos. Marca comida, servicios u otros ítems ajenos al inventario como «Sin stock». Los vínculos confirmados se reutilizan en futuros reportes.</p>
+  <p className="section-copy">El ZIP debe contener <code>All levels.csv</code>. Se excluyen automáticamente las filas cuyo Menu comienza por FOOD o LUNCH. Vincula los demás ítems con una receta de la sección Recetas o conserva un mapeo directo de productos. Marca servicios u otros ítems ajenos al inventario como «Sin stock». Los vínculos confirmados se reutilizan en futuros reportes.</p>
   <form className="form-grid" onSubmit={upload}>
    <label>Período<select value={period} disabled={busy} onChange={e=>setPeriod(e.target.value as typeof period)}><option value="DAILY">Por día</option><option value="WEEKLY">Por semana (7 días)</option><option value="MONTHLY">Por mes</option></select></label>
    <label>Fecha de inicio<input type="date" value={startDate} required disabled={busy} onChange={e=>setStartDate(e.target.value)}/></label>
