@@ -1,0 +1,17 @@
+# Dashboard de Bar Management
+
+## Código y origen
+
+[`Dashboard.tsx`](../../../frontend/src/Dashboard.tsx) presenta tarjetas y gráficos Recharts en `/`. [`App.tsx`](../../../frontend/src/App.tsx) solicita `api.dashboard()` y pasa el resultado junto al catálogo. [`ApiController.java`](../../../src/main/java/com/barstock/api/ApiController.java) calcula `GET /api/dashboard` leyendo productos, facturas y reportes de ventas. No hay una tabla propia del dashboard.
+
+```mermaid
+flowchart LR
+  A[(products)] --> D[ApiController.dashboard]
+  B[(supplier_invoices)] --> D
+  C[(sales_reports APPLIED)] --> D
+  D --> E[GET /api/dashboard: métricas y comparaciones]
+  E --> F[App.reload]
+  F --> G[Dashboard: tarjetas y gráficos]
+```
+
+El backend calcula valor e ingreso potencial del inventario con la cantidad valorizable, costo y precio de los productos; marca stock bajo comparando saldo con mínimo. Para día, semana y mes compara ventas **estimadas** a partir de reportes `APPLIED` con compras de facturas fechadas en cada período. Los períodos usan `Europe/Dublin`; las ventas de reportes de varios días se distribuyen para la comparación. El frontend selecciona el período y dibuja los valores recibidos; cambiar la vista no escribe datos. Cambios en stock, facturas o ventas se reflejan tras `App.reload`. Las métricas mostradas no incluyen gastos operativos ni cierre de caja.

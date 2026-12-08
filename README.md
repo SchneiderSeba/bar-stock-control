@@ -1,5 +1,7 @@
 # BarStock
 
+La documentación técnica de cada módulo, con flujos de datos de frontend a backend y base de datos, está en [docs/modules/README.md](docs/modules/README.md).
+
 ## Cash Tip Payout
 
 Después de iniciar sesión, la navegación separa **Bar Management** (inventario, facturas, ventas y usuarios) de **General Management**. Esta última contiene **Cash Tip Payout** en `/general/cash-tips`.

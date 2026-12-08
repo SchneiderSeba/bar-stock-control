@@ -1,0 +1,24 @@
+# Productos
+
+## Código
+
+- Interfaz `/products` y `/products/:id`: [`Products.tsx`](../../../frontend/src/Products.tsx), [`ProductDetails.tsx`](../../../frontend/src/ProductDetails.tsx) y [`ProductLink.tsx`](../../../frontend/src/ProductLink.tsx). Las peticiones están en [`api.ts`](../../../frontend/src/api.ts).
+- Backend: [`ApiController.java`](../../../src/main/java/com/barstock/api/ApiController.java), endpoints `GET/POST /api/products`, `POST /api/products/bulk`, `PUT /api/products/{id}`, imagen y movimientos por producto.
+- Persistencia: [`Product.java`](../../../src/main/java/com/barstock/model/Product.java), [`ProductSupplierSku.java`](../../../src/main/java/com/barstock/model/ProductSupplierSku.java), sus repositorios y [`StockMovement.java`](../../../src/main/java/com/barstock/model/StockMovement.java).
+
+## Flujo de datos
+
+```mermaid
+flowchart LR
+  A[Products: formulario] --> B[api.createProduct / updateProduct]
+  B --> C[ApiController: valida SKU, formato y proveedores]
+  C --> D[(products)]
+  C --> E[(product_supplier_skus)]
+  D --> F[GET products / App.reload]
+  E --> F
+  F --> G[Lista y ProductDetails]
+```
+
+El SKU interno identifica un producto del catálogo. Cada asignación proveedor + SKU del proveedor se guarda en `ProductSupplierSku`; distintos SKU de proveedores pueden apuntar al mismo producto. Crear un producto deja stock y costo de compra en cero: las entradas se contabilizan al registrar facturas. `ProductDetails` combina datos del catálogo, facturas y `GET /api/products/{id}/movements` para mostrar el historial.
+
+El formulario carga PNG/JPEG/WebP con `POST /api/products/{id}/image`, o borra la imagen con `DELETE` en esa ruta. `ApiController` guarda bytes, tipo MIME y versión de imagen en `Product`; `GET` sirve los bytes con sesión. La URL de [`productImage`](../../../frontend/src/api.ts) incorpora `imageVersion` para invalidar caché. Los kegs conservan tamaño de 20, 30 o 50 L; su stock y mínimo se expresan en litros, mientras costo y precio se expresan por keg. Editar el catálogo no crea un movimiento ni ajusta el stock.

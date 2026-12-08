@@ -1,0 +1,20 @@
+# Cash Tip Payout
+
+## Código y persistencia
+
+[`CashTipPayout.tsx`](../../../frontend/src/CashTipPayout.tsx) implementa `/general/cash-tips`; [`api.ts`](../../../frontend/src/api.ts) contiene `tipsApi`. [`TipController.java`](../../../src/main/java/com/barstock/api/TipController.java) calcula reparto y expone `/api/tips/employees`, `/api/tips/periods`, `/days`, `/hours`, `/import-shifts`, `/confirm` y `/pay`. Las entidades [`TipEmployee.java`](../../../src/main/java/com/barstock/model/TipEmployee.java), [`TipPeriod.java`](../../../src/main/java/com/barstock/model/TipPeriod.java), [`TipDay.java`](../../../src/main/java/com/barstock/model/TipDay.java) y [`TipHours.java`](../../../src/main/java/com/barstock/model/TipHours.java) guardan entradas y estado. Los importes calculados se devuelven en `PeriodView`.
+
+```mermaid
+flowchart LR
+  A[Empleado y período de 14 días] --> B[(tip_employees, tip_periods: DRAFT)]
+  C[Propina diaria] --> D[(tip_days)]
+  E[Horas manuales o desde shift_entries] --> F[(tip_hours)]
+  B --> G[TipController.view: cálculo por semana]
+  D --> G
+  F --> G
+  G --> H[React: revisar reparto y errores]
+  H --> I[Confirmar: CONFIRMED]
+  I --> J[Marcar pagado: PAID]
+```
+
+Cada período empieza un lunes y dura 14 días; no se permiten períodos solapados. En `DRAFT` se editan propinas y horas, o se copian turnos reales. Los empleados se pueden crear y editar también desde Turnos y horas, que agrega datos personales, sector, puesto y costo horario a la misma entidad `TipEmployee`. El equipo de propinas (`FLOOR`, `KITCHEN`, `MANAGER`) sigue siendo independiente del sector laboral (`MANAGERS`, `BAR`, `FLOOR`). El controlador separa semanalmente 85 % para sala y 15 % para cocina; distribuye cada bolsa en proporción a horas del equipo. Las horas de manager se registran pero no reciben reparto. La API calcula pagos en múltiplos de €5 y remanente; si faltan horas elegibles muestra errores e impide confirmar. Confirmar bloquea edición; pagar solo se permite desde `CONFIRMED`. La pantalla consulta de nuevo `PeriodView` tras cada cambio para mostrar el cálculo del backend, fuente de verdad.

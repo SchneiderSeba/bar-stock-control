@@ -64,4 +64,19 @@ class TipPayoutIntegrationTests {
             if(hours.get("employeeId").asLong()==kitchen)org.junit.jupiter.api.Assertions.assertEquals(5,hours.get("hours").asInt());
         }
     }
+    @Test void laborEmployeesAndTargetsPersistAndValidatePeriodBoundaries() throws Exception {
+        JsonNode employee=postJson("/api/general/employees","{\"name\":\"Alex\",\"team\":\"FLOOR\",\"sector\":\"BAR\",\"position\":\"Bartender\",\"email\":\"alex@example.com\",\"phone\":\"123\",\"hourlyCost\":18.50,\"active\":true}");
+        long id=employee.get("id").asLong();
+        mvc.perform(put("/api/general/employees/"+id).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"name\":\"Alex\",\"team\":\"FLOOR\",\"sector\":\"MANAGERS\",\"position\":\"Lead\",\"hourlyCost\":20,\"active\":true}"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.position").value("Lead"));
+        mvc.perform(put("/api/general/labor-targets").with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"periodType\":\"WEEK\",\"startDate\":\"2031-01-06\",\"expectedHours\":120}"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.expectedHours").value(120));
+        mvc.perform(put("/api/general/labor-targets").with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"periodType\":\"WEEK\",\"startDate\":\"2031-01-07\",\"expectedHours\":120}"))
+            .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/general/labor-targets").param("startDate","2031-01-01").param("endDate","2031-01-31"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$[0].startDate").value("2031-01-06"));
+    }
 }

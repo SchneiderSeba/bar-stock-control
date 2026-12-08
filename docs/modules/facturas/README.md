@@ -1,0 +1,26 @@
+# Facturas de proveedor
+
+## Código
+
+- Frontend `/invoices`: [`Invoices.tsx`](../../../frontend/src/Invoices.tsx) construye y revisa la factura; [`invoiceOcr.ts`](../../../frontend/src/invoiceOcr.ts) interpreta el OCR ejecutado en el navegador; [`api.ts`](../../../frontend/src/api.ts) envía los datos confirmados.
+- Backend: [`ApiController.java`](../../../src/main/java/com/barstock/api/ApiController.java), `GET/POST /api/invoices` y lógica de creación transaccional.
+- Datos: [`SupplierInvoice.java`](../../../src/main/java/com/barstock/model/SupplierInvoice.java), [`SupplierInvoiceItem.java`](../../../src/main/java/com/barstock/model/SupplierInvoiceItem.java), [`Product.java`](../../../src/main/java/com/barstock/model/Product.java) y [`StockMovement.java`](../../../src/main/java/com/barstock/model/StockMovement.java).
+
+## Flujo
+
+```mermaid
+flowchart LR
+  A[Foto opcional] --> B[OCR local y parser]
+  B --> C[Formulario: revisar o completar líneas]
+  X[Entrada manual] --> C
+  C --> D[POST /api/invoices]
+  D --> E[Validar proveedor, número y SKU]
+  E --> F[(supplier_invoices + items)]
+  E --> G[(products: nuevo item si corresponde; stock y costo)]
+  E --> H[(stock_movements: PURCHASE)]
+  F --> I[App.reload: facturas, stock y dashboard]
+  G --> I
+  H --> I
+```
+
+La foto y las sugerencias OCR permanecen en el navegador. Nada cambia en la base hasta confirmar el formulario. La API rechaza números repetidos para un proveedor; cada línea elige un producto existente o aporta `newProduct` con los datos requeridos. En el mismo `POST`, el backend crea productos nuevos, guarda encabezado y líneas, suma el stock y fija el costo del producto al último costo unitario recibido. Para kegs convierte cantidad de kegs × tamaño en litros antes de sumar stock y crear el movimiento. La transacción evita una factura parcialmente recibida. Se persisten los **datos** de la factura, no su imagen. El estado de pago `PENDING`, `PAID` u `OVERDUE` no cambia el momento de recepción del stock.

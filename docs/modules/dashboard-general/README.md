@@ -1,0 +1,18 @@
+# Dashboard de General Management
+
+## Código y datos
+
+[`GeneralDashboard.tsx`](../../../frontend/src/GeneralDashboard.tsx) implementa `/general`. Usa [`tipsApi.periods`](../../../frontend/src/api.ts) y `generalApi.shifts`; lee `tip_periods`, `tip_days`, `tip_hours` y `shift_entries` a través de [`TipController.java`](../../../src/main/java/com/barstock/api/TipController.java) y [`ShiftController.java`](../../../src/main/java/com/barstock/api/ShiftController.java). No guarda métricas ni tiene endpoint de dashboard propio.
+
+```mermaid
+flowchart LR
+  A[(tip_periods, días y horas)] --> B[GET /api/tips/periods]
+  C[(shift_entries)] --> D[GET /api/general/shifts: últimos 14 días]
+  B --> E[GeneralDashboard: agregación en React]
+  D --> E
+  E --> F[Tarjetas, pendientes y enlaces a períodos]
+```
+
+La vista cuenta repartos `DRAFT` y `CONFIRMED`, suma el efectivo asignado de los confirmados pendientes de pago, calcula horas reales y empleados con horas en los últimos 14 días y muestra el último período. Los enlaces llevan a `/general/cash-tips?period={id}`.
+
+Dos gráficos muestran las últimas cuatro semanas: horas asignadas frente a las metas semanales y costo laboral asignado. React combina `shift_entries`, `labor_targets` y el costo horario actual de `TipEmployee`; el costo se calcula como suma de horas × tarifa actual por empleado. Si falta una tarifa, el total es parcial. El exceso semanal se indica en horas y el porcentaje aparece en un tooltip. Las fechas se calculan en `Europe/Dublin`. Los datos se vuelven a consultar al montar la pantalla; no hay actualización en vivo ni un histórico de tarifas. No se calcula Labor Cost como porcentaje de ventas porque los reportes actuales representan consumo de inventario y ventas estimadas, sin ingresos reales de caja.
