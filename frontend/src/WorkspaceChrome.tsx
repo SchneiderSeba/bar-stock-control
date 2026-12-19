@@ -14,6 +14,7 @@ const glyphs={
  people:<><circle cx="9" cy="8" r="3"/><path d="M3 20v-2a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v2m1-15a3 3 0 0 1 0 6m5 9v-2a5 5 0 0 0-3-4.6"/></>,
  clock:<><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></>,
  tips:<><rect x="3" y="6" width="18" height="12" rx="2"/><circle cx="12" cy="12" r="2.5"/><path d="M6 12h.01M18 12h.01"/></>,
+ test:<path d="M9 3h6m-5 0v7l-5 8a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-8V3M8 16h8"/>,
  menu:<path d="M4 6h16M4 12h16M4 18h16"/>,
  close:<path d="m6 6 12 12M18 6 6 18"/>,
  sun:<><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4m0-14.2-1.4 1.4M6.3 17.7l-1.4 1.4"/></>,
@@ -45,7 +46,9 @@ export function ThemeToggle({theme,onToggle}:{theme:Theme;onToggle:()=>void}){
 }
 
 function NavigationLinks({general,admin,onNavigate}:{general:boolean;admin:boolean;onNavigate?:()=>void}){
- const sections=general?generalSections:admin?[...barSections,['/users','Usuarios','people'] as Section]:barSections
+ const sections:Section[]=[...(general?generalSections:barSections)]
+ if(admin&&!general)sections.push(['/users','Usuarios','people'])
+ if(admin)sections.push(['/test-data','Datos de prueba','test'])
  return <>
   <div className="nav-caption">Área de trabajo</div>
   <nav className="management-switch" aria-label="Áreas de gestión">

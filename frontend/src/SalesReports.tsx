@@ -1,7 +1,7 @@
 import ProductLink from './ProductLink'
 import ProductMixForm from './ProductMixForm'
 import {useEffect,useState,type FormEvent} from 'react'
-import {api} from './api'
+import {api,salesReportFile} from './api'
 import type {CsvPreview,MenuRecipe,SalesReport} from './types'
 
 const periods={DAILY:'Diario',WEEKLY:'Semanal',MONTHLY:'Mensual'}
@@ -53,7 +53,7 @@ export default function SalesReports({reload}:{reload:()=>Promise<void>}){
    {selected.errors.length>0&&<div className="error" role="alert"><strong>No se descontó stock.</strong><ul>{selected.errors.map((message,i)=><li key={i}>{message}</li>)}</ul></div>}
    {selected.status==='READY'&&<p className="form-note">Revisa las cantidades. Aplicar registra las ventas y descuenta todo el reporte en una sola operación.</p>}
    <div className="table-wrap"><table><thead><tr><th>Producto</th><th>SKU {selected.format==='PRODUCT_MIX'?'del producto':'reportado'}</th><th>{selected.format==='PRODUCT_MIX'?'Ventas de menú':'Cantidad vendida'}</th><th>{selected.format==='PRODUCT_MIX'?'Consumo calculado':'Mililitros vendidos'}</th><th>Descuento de stock</th></tr></thead><tbody>{selected.lines.map((line,index)=><tr key={index}><td><ProductLink id={line.productId} name={line.productName}/></td><td>{line.sku}</td><td>{line.sold}</td><td>{selected.format==='PRODUCT_MIX'&&line.soldMl===0?'—':`${line.soldMl} ml`}</td><td>{stockDecrease(line.stockDecrease)} {line.stockUnit}</td></tr>)}</tbody></table></div>
-   <div className="form-actions"><a className="ghost" href={`/api/sales-reports/${selected.id}/file`}>Descargar {selected.format==='PRODUCT_MIX'?'ZIP ProductMix':'CSV'} original</a><button className="secondary" disabled={busy} onClick={()=>setSelected(undefined)}>Cerrar</button>{selected.status==='READY'&&<button className="primary" disabled={busy} onClick={()=>apply(selected)}>{busy?'Aplicando…':'Aplicar ventas al stock'}</button>}</div>
+   <div className="form-actions"><a className="ghost" href={salesReportFile(selected.id)}>Descargar {selected.format==='PRODUCT_MIX'?'ZIP ProductMix':'CSV'} original</a><button className="secondary" disabled={busy} onClick={()=>setSelected(undefined)}>Cerrar</button>{selected.status==='READY'&&<button className="primary" disabled={busy} onClick={()=>apply(selected)}>{busy?'Aplicando…':'Aplicar ventas al stock'}</button>}</div>
   </section></div>}
  </>
 }

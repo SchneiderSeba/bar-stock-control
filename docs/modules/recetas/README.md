@@ -16,3 +16,7 @@ flowchart LR
 ```
 
 Las cantidades de ingredientes se ingresan en L o ml y se normalizan para calcular el consumo. La lista se serializa en `ingredientsJson` dentro de `menu_recipes`; no hay tabla separada de ingredientes. Guardar o editar una receta **no** descuenta stock. Durante la importación de ventas, el SKU del ítem vendido puede vincularse a una receta; el backend multiplica cada ingrediente por la cantidad vendida y genera líneas normalizadas de consumo. Solo aplicar el reporte cambia el stock. El vínculo de SKU de venta a receta se persiste en [`SalesRecipeLink.java`](../../../src/main/java/com/barstock/model/SalesRecipeLink.java).
+
+## Área de prueba
+
+El área de prueba incluye dos recetas ficticias que apuntan únicamente a productos del catálogo de prueba. Ver [Datos de prueba](../datos-prueba/README.md) para el flujo y la separación de datos.

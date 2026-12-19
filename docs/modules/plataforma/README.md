@@ -30,3 +30,7 @@ La interfaz adapta [la guía de FleetTrack](../../../GUIA_DISENO_FLEETTRACK.md) 
 El tema oscuro es el predeterminado. El selector funciona en el acceso y dentro de la app; la elección se guarda como `barstock-theme` en el navegador, se aplica antes del primer render y se sincroniza entre pestañas. Si el almacenamiento no está disponible, el selector sigue funcionando en la pestaña actual.
 
 En escritorio los enlaces aparecen en la barra lateral, separados por Bar y General Management. Hasta 768 px se abren desde el menú superior: Escape o seleccionar una sección cierra el cajón y devuelve el foco al botón. Las tablas anchas se desplazan dentro de su panel. Las rutas, los permisos, la API y la base de datos no cambian.
+
+## Área de prueba
+
+El acento de BarStock vuelve a lima en oscuro y a verde bosque en claro. La sección de prueba es exclusiva de administradores. Usa las mismas rutas de negocio con un esquema separado; la sesión y la gestión de la cuenta siguen en el esquema habitual. Ver [Datos de prueba](../datos-prueba/README.md) para el flujo y la separación de datos.

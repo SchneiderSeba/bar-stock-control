@@ -25,7 +25,8 @@ class InvoiceIntegrationTests {
     @Test void purchaseUpdatesStockAndInvoiceCanBeReadOutsideTransaction() throws Exception {
         JsonNode products = json.readTree(mvc.perform(get("/api/products"))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
-        JsonNode product = products.get(0);
+        JsonNode product = java.util.stream.StreamSupport.stream(products.spliterator(), false)
+                .filter(item -> !item.path("supplierSkus").isEmpty()).findFirst().orElseThrow();
         long productId = product.get("id").asLong();
         long supplierId = product.get("supplierSkus").get(0).get("supplier").get("id").asLong();
         String body = """

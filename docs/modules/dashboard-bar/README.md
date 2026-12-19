@@ -19,3 +19,7 @@ El backend calcula valor e ingreso potencial del inventario con la cantidad valo
 ## Presentación
 
 El dashboard muestra los cuatro indicadores de inventario en una banda encima de la comparación de ventas y compras. Los gráficos, sus etiquetas y las advertencias de stock usan los colores del tema activo. No cambian los períodos ni los cálculos.
+
+## Área de prueba
+
+Los indicadores y las comparaciones de ventas y compras se calculan con ejemplos del esquema de prueba cuando esa área está activa. Ver [Datos de prueba](../datos-prueba/README.md) para el flujo y la separación de datos.

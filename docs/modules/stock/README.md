@@ -19,3 +19,7 @@ flowchart LR
 ```
 
 El ajuste manual acepta solo cantidades negativas. El backend calcula `stock + quantity`, rechaza saldos negativos y guarda producto y movimiento en una transacción. Las entradas `PURCHASE` llegan desde facturas; las salidas `SALE` desde reportes aplicados. En los kegs el saldo y los movimientos se guardan en **litros**. La vista usa el catálogo recargado para búsqueda, mínimos y saldos; el detalle de producto consulta los movimientos.
+
+## Área de prueba
+
+El área de prueba incluye entradas por factura, salidas por venta y un ajuste. Los cambios de stock en ese modo solo modifican el inventario ficticio. Ver [Datos de prueba](../datos-prueba/README.md) para el flujo y la separación de datos.

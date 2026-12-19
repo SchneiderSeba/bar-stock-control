@@ -21,3 +21,7 @@ flowchart LR
 ```
 
 El CSV directo requiere SKU, cantidad vendida y mililitros vendidos. La importación puede asociar un SKU de venta con un producto o con una receta confirmada; el backend normaliza el consumo a unidades de stock (incluidos litros de keg). ProductMix tiene su propio parser y formulario de vista previa. La carga guarda el archivo, período, líneas normalizadas, errores y estado. Un reporte `REJECTED` no se aplica; uno `READY` aún no descuenta stock. `POST /{id}/apply` realiza el descuento y los movimientos en una transacción, con comprobación de stock y períodos solapados. La clave de importación impide duplicar un archivo para el mismo período. Las líneas guardan el precio utilizado para las comparaciones posteriores del dashboard; las anteriores sin captura usan el precio actual como respaldo.
+
+## Área de prueba
+
+El área de prueba incluye CSV ficticios listos y aplicados; el enlace de descarga conserva el espacio de prueba. Las unidades descontadas no afectan el inventario real. Ver [Datos de prueba](../datos-prueba/README.md) para el flujo y la separación de datos.

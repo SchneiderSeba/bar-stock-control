@@ -76,3 +76,13 @@ html:has(.mobile-drawer[open]) { overflow: hidden; }
   .primary, .secondary, .ghost { min-height: 40px; }
   .auth-form .primary { min-height: 46px; }
 }
+
+.test-data h2{margin:0;font-size:1.15rem}
+.test-data p,.test-data-coverage{line-height:1.55}
+.test-data-coverage{padding-inline-start:1.25rem}
+.test-data-coverage li+li{margin-top:.4rem}
+.test-data-actions{display:flex;flex-wrap:wrap;gap:.65rem;align-items:center;margin-top:1rem}
+.test-data .test-delete{color:var(--danger);border-color:var(--danger);background:var(--danger-tint)}
+.test-data-dialog{width:min(90vw,30rem);color:var(--text);background:var(--surface)}
+.test-data-dialog::backdrop{background:var(--scrim)}
+.test-banner{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:.75rem;background:var(--warn-tint);color:var(--warn);border:1px solid var(--border);border-radius:var(--radius);padding:.65rem .85rem;margin-bottom:1rem}

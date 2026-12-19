@@ -1,0 +1,105 @@
+package com.barstock;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+
+import java.time.LocalDate;
+import java.time.ZoneId;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.hamcrest.Matchers.containsString;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@SpringBootTest(properties = "spring.datasource.url=${BARSTOCK_TEST_JDBC:jdbc:h2:mem:barstock-isolation;MODE=MySQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE}")
+@AutoConfigureMockMvc
+class TestWorkspaceIntegrationTests {
+    private static final String CONTROL = "/api/admin/test-data";
+    @Autowired MockMvc mvc;
+    @Autowired ObjectMapper json;
+
+    @Test void onlyAdminsCanAccessAndChangesNeverCrossWorkspaces() throws Exception {
+        mvc.perform(get(CONTROL)).andExpect(status().isUnauthorized());
+        mvc.perform(post(CONTROL).with(user("admin").roles("ADMIN"))).andExpect(status().isForbidden());
+        mvc.perform(delete(CONTROL).with(csrf()).with(user("regular").roles("USER"))).andExpect(status().isForbidden());
+        mvc.perform(get("/api/products").header("X-BarStock-Workspace", "demo").with(user("regular")))
+            .andExpect(status().isForbidden());
+        mvc.perform(admin(get("/api/products")).header("X-BarStock-Workspace", "unrecognized"))
+            .andExpect(status().isBadRequest());
+        mvc.perform(get("/api/sales-reports/1/file").param("barstockDemo","1").with(user("regular")))
+            .andExpect(status().isForbidden());
+
+        mvc.perform(admin(delete(CONTROL)).with(csrf())).andExpect(status().isOk());
+        var existing = getJson(admin(get("/api/products")));
+        if (java.util.stream.StreamSupport.stream(existing.spliterator(), false)
+                .noneMatch(product -> "BS-DEMO-KEG".equals(product.path("sku").asText()))) {
+            mvc.perform(admin(post("/api/products")).with(csrf()).contentType("application/json").content("""
+              {"sku":"BS-DEMO-KEG","name":"Real record with matching SKU","category":"Test","unit":"bottle","minimumStock":0,"sellingPrice":12,"active":true}
+              """)).andExpect(status().isCreated());
+        }
+        var real = getJson(admin(get("/api/products")));
+        var realInventory = getJson(admin(get("/api/invoices")));
+        var realUsers = getJson(admin(get("/api/admin/users")));
+        var realEmployees = getJson(admin(get("/api/general/employees")));
+        var realStats = getJson(admin(get("/api/dashboard")));
+        mvc.perform(admin(post(CONTROL)).with(csrf())).andExpect(status().isOk()).andExpect(jsonPath("$.generated").value(true));
+        mvc.perform(admin(post(CONTROL)).with(csrf())).andExpect(status().isOk());
+        mvc.perform(demo(get("/api/dashboard"))).andExpect(status().isOk()).andExpect(jsonPath("$.productCount").value(4))
+            .andExpect(jsonPath("$.lowStockCount").value(1));
+        var samples = getJson(demo(get("/api/products")));
+        assertEquals(4, samples.size());
+        for (var product : samples) {
+            mvc.perform(demo(get("/api/products/"+product.get("id").asLong()+"/movements")))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].movementType").isString());
+        }
+        var report = getJson(demo(get("/api/sales-reports"))).get(0);
+        mvc.perform(admin(get("/api/sales-reports/"+report.get("id").asLong()+"/file")).param("barstockDemo", "1"))
+            .andExpect(status().isOk()).andExpect(header().string("Cache-Control", containsString("no-store")));
+        assertEquals(2, getJson(demo(get("/api/suppliers"))).size());
+        assertEquals(2, getJson(demo(get("/api/invoices"))).size());
+        assertEquals(2, getJson(demo(get("/api/recipes"))).size());
+        assertEquals(3, getJson(demo(get("/api/sales-reports"))).size());
+        assertEquals(3, getJson(demo(get("/api/general/employees"))).size());
+        assertEquals(1, getJson(demo(get("/api/tips/periods"))).size());
+        assertEquals("equipo.demo@example.invalid", getJson(demo(get("/api/admin/users"))).get(0).get("email").asText());
+        var today = LocalDate.now(ZoneId.of("Europe/Dublin"));
+        var start = today.minusDays(31).toString();
+        var end = today.plusDays(7).toString();
+        assertEquals(19, getJson(demo(get("/api/general/shifts").param("startDate",start).param("endDate",end))).size());
+        assertEquals(2, getJson(demo(get("/api/general/labor-targets").param("startDate",start).param("endDate",end))).size());
+        mvc.perform(demo(post("/api/products")).with(csrf()).contentType("application/json").content("""
+          {"sku":"SANDBOX-EDIT","name":"Edited in demo","category":"Test","unit":"bottle","minimumStock":0,"sellingPrice":1,"active":true}
+          """)).andExpect(status().isCreated());
+
+        mvc.perform(admin(delete(CONTROL)).with(csrf())).andExpect(status().isOk()).andExpect(jsonPath("$.generated").value(false));
+        for (var path : new String[]{"/api/products","/api/suppliers","/api/invoices","/api/recipes",
+                "/api/sales-reports","/api/general/employees","/api/tips/periods","/api/admin/users"}) {
+            assertEquals(0, getJson(demo(get(path))).size(), path);
+        }
+        assertEquals(real, getJson(admin(get("/api/products"))));
+        assertEquals(realInventory, getJson(admin(get("/api/invoices"))));
+        assertEquals(realStats, getJson(admin(get("/api/dashboard"))));
+        assertEquals(realUsers, getJson(admin(get("/api/admin/users"))));
+        assertEquals(realEmployees, getJson(admin(get("/api/general/employees"))));
+        mvc.perform(admin(post(CONTROL)).with(csrf())).andExpect(status().isOk());
+        mvc.perform(admin(delete(CONTROL)).with(csrf())).andExpect(status().isOk());
+    }
+
+    private MockHttpServletRequestBuilder admin(MockHttpServletRequestBuilder request) {
+        return request.with(user("admin").roles("ADMIN"));
+    }
+    private MockHttpServletRequestBuilder demo(MockHttpServletRequestBuilder request) {
+        return admin(request.header("X-BarStock-Workspace","demo"));
+    }
+    private JsonNode getJson(MockHttpServletRequestBuilder request) throws Exception {
+        return json.readTree(mvc.perform(request).andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray());
+    }
+}

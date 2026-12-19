@@ -1,6 +1,9 @@
 package com.barstock.config;
 
 import com.barstock.repository.UserRepository;
+import com.barstock.demo.DemoWorkspaceFilter;
+import com.barstock.demo.WorkspaceDataSource;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -21,7 +24,7 @@ public class SecurityConfig {
                 .password(u.getPasswordHash()).roles(u.getRole()).build())
                 .orElseThrow(() -> new UsernameNotFoundException("Usuario no encontrado"));
     }
-    @Bean SecurityFilterChain securityFilterChain(HttpSecurity http, SecurityContextRepository contexts) throws Exception {
+    @Bean SecurityFilterChain securityFilterChain(HttpSecurity http, SecurityContextRepository contexts, WorkspaceDataSource dataSource) throws Exception {
         return http.securityContext(c -> c.securityContextRepository(contexts))
                 .authorizeHttpRequests(a -> a
                         .dispatcherTypeMatchers(DispatcherType.FORWARD, DispatcherType.ERROR).permitAll()
@@ -38,6 +41,7 @@ public class SecurityConfig {
                             res.setStatus(403); res.setContentType("application/json");
                             res.getWriter().write("{\"message\":\"Acceso denegado o sesión de formulario expirada\"}");
                         }))
+                .addFilterAfter(new DemoWorkspaceFilter(dataSource), AuthorizationFilter.class)
                 .logout(l -> l.disable()).build();
     }
 }

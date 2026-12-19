@@ -24,3 +24,7 @@ Las series toman sus colores de variables del tema: tonos brillantes sobre fondo
 ## Presentación
 
 El resumen usa una banda de indicadores y los gráficos de horas y costos comparten la paleta del tema activo. No cambian las métricas ni las fuentes.
+
+## Área de prueba
+
+Los gráficos y los indicadores de horas y costos se calculan a partir de turnos, empleados y objetivos ficticios en el área de prueba. Ver [Datos de prueba](../datos-prueba/README.md) para el flujo y la separación de datos.

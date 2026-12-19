@@ -4,7 +4,7 @@ Este índice describe la implementación actual. Cada README incluye rutas de in
 
 | Área | Módulo |
 | --- | --- |
-| Plataforma | [Sesión, navegación y API](./plataforma/README.md) |
+| Plataforma | [Sesión, navegación y API](./plataforma/README.md) · [Datos de prueba](./datos-prueba/README.md) |
 | Bar Management | [Dashboard](./dashboard-bar/README.md) · [Productos](./productos/README.md) · [Stock](./stock/README.md) · [Proveedores](./proveedores/README.md) · [Facturas](./facturas/README.md) · [Recetas](./recetas/README.md) · [Reportes de ventas](./reportes-ventas/README.md) |
 | General Management | [Dashboard general](./dashboard-general/README.md) · [Turnos y horas](./turnos/README.md) · [Empleados](./empleados/README.md) · [Cash Tip Payout](./cash-tip-payout/README.md) |
 

@@ -1,14 +1,23 @@
 import {Brand} from './WorkspaceChrome'
 import {useEffect,useState,type FormEvent,type ReactNode} from 'react'
 import {auth} from './api'
+import {isTestWorkspace,resetTestWorkspace} from './testWorkspace'
 import type {User} from './types'
 
 export function AuthGate({children,themeToggle}:{themeToggle:ReactNode;children:(user:User,onLogout:()=>void)=>ReactNode}){
  const [user,setUser]=useState<User>();const [checking,setChecking]=useState(true)
- useEffect(()=>{auth.me().then(setUser).catch(()=>setUser(undefined)).finally(()=>setChecking(false));const expired=()=>setUser(undefined);window.addEventListener('session-expired',expired);return()=>window.removeEventListener('session-expired',expired)},[])
+ const endSession=()=>{setUser(undefined);resetTestWorkspace()}
+ useEffect(()=>{
+  auth.me().then(current=>{
+   if(isTestWorkspace()&&current.role!=='ADMIN')resetTestWorkspace()
+   else setUser(current)
+  }).catch(endSession).finally(()=>setChecking(false))
+  window.addEventListener('session-expired',endSession)
+  return ()=>window.removeEventListener('session-expired',endSession)
+ },[])
  if(checking)return <div className="loading">Comprobando sesión…</div>
  if(!user)return <Login onSuccess={setUser} themeToggle={themeToggle}/>
- return <>{children(user,()=>setUser(undefined))}</>
+ return <>{children(user,endSession)}</>
 }
 function Login({onSuccess,themeToggle}:{onSuccess:(user:User)=>void;themeToggle:ReactNode}){
  const [register,setRegister]=useState(false);const [error,setError]=useState('');const [busy,setBusy]=useState(false)

@@ -30,3 +30,7 @@ La edición de horas reales no cambia automáticamente horas de repartos ya crea
 ## Presentación
 
 El calendario, los objetivos y el editor comparten la paleta del tema activo. En pantallas estrechas el calendario conserva sus siete columnas y se desplaza dentro de su panel. No cambia el guardado de turnos ni objetivos.
+
+## Área de prueba
+
+El área de prueba incluye turnos cercanos a la fecha actual y objetivos semanales y mensuales; los cambios no modifican horas reales. Ver [Datos de prueba](../datos-prueba/README.md) para el flujo y la separación de datos.

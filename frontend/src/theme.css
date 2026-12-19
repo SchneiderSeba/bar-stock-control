@@ -1,4 +1,4 @@
-/* Palette from GUIA_DISENO_FLEETTRACK.md. One set of roles for every route. */
+/* FleetTrack neutrals with the original BarStock green and lime accents. */
 :root {
   color-scheme: dark;
   font-family: Inter, ui-sans-serif, system-ui, sans-serif;
@@ -13,10 +13,10 @@
   --border: #34343e;
   --text: #f3f2f7;
   --muted: #aaaab8;
-  --accent: #c0aaff;
-  --accent-hover: #d7c8ff;
-  --on-accent: #21123e;
-  --accent-tint: #2a2140;
+  --accent: #d9ff62;
+  --accent-hover: #e6ff91;
+  --on-accent: #142018;
+  --accent-tint: #303b1d;
   --neutral-tint: #292931;
   --online: #7fe0b0;
   --online-tint: #193328;
@@ -26,7 +26,7 @@
   --danger-tint: #3a232c;
   --blue: #a8cdff;
   --blue-tint: #1f3047;
-  --chart-previous: #858094;
+  --chart-previous: #68796c;
   --chart-bar: var(--accent);
   --chart-line: var(--blue);
   --scrim: rgb(8 7 12 / 70%);
@@ -47,10 +47,10 @@
   --border: #d9d7e3;
   --text: #23212d;
   --muted: #57566a;
-  --accent: #6032a8;
-  --accent-hover: #4d248e;
+  --accent: #234832;
+  --accent-hover: #152f20;
   --on-accent: #ffffff;
-  --accent-tint: #ece4fc;
+  --accent-tint: #e9f2e6;
   --neutral-tint: #eae8f0;
   --online: #186247;
   --online-tint: #e1f3eb;
@@ -60,6 +60,6 @@
   --danger-tint: #fae7ec;
   --blue: #244f90;
   --blue-tint: #e3edff;
-  --chart-previous: #858094;
+  --chart-previous: #68796c;
   --scrim: rgb(35 33 45 / 45%);
 }

@@ -424,3 +424,7 @@ La aplicación publicada usa PostgreSQL persistente en Railway. Usuarios, produc
 | Cambios desaparecen | Se está usando H2; configurar MySQL para persistencia |
 
 Para bases MySQL existentes, aplica una sola vez `database/migrations/005_supplier_skus.sql` después de 004. Crea la relación de múltiples SKU, conserva las asignaciones proveedor/SKU actuales y agrega el código histórico a las líneas de factura. La instalación nueva ya incluye esta estructura en `database/bar_stock.sql`. Al editar un código luego de una compra, la factura conserva el SKU que se usó al registrarla.
+
+## Datos de prueba
+
+Con una cuenta administradora, abrí **Datos de prueba**, generá un juego ficticio y elegí **Entrar al área de prueba**. Cubre Bar Management y General Management; ambos dashboards usan los ejemplos. **Borrar todos los datos de prueba** limpia ese espacio, sin tocar los registros reales. Consultá la [documentación del módulo](docs/modules/datos-prueba/README.md).

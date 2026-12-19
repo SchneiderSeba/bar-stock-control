@@ -22,3 +22,7 @@ flowchart LR
 El SKU interno identifica un producto del catálogo. Cada asignación proveedor + SKU del proveedor se guarda en `ProductSupplierSku`; distintos SKU de proveedores pueden apuntar al mismo producto. Crear un producto deja stock y costo de compra en cero: las entradas se contabilizan al registrar facturas. `ProductDetails` combina datos del catálogo, facturas y `GET /api/products/{id}/movements` para mostrar el historial.
 
 El formulario carga PNG/JPEG/WebP con `POST /api/products/{id}/image`, o borra la imagen con `DELETE` en esa ruta. `ApiController` guarda bytes, tipo MIME y versión de imagen en `Product`; `GET` sirve los bytes con sesión. La URL de [`productImage`](../../../frontend/src/api.ts) incorpora `imageVersion` para invalidar caché. Los kegs conservan tamaño de 20, 30 o 50 L; su stock y mínimo se expresan en litros, mientras costo y precio se expresan por keg. Editar el catálogo no crea un movimiento ni ajusta el stock.
+
+## Área de prueba
+
+El área de prueba incluye un catálogo ficticio con unidades y capacidades distintas. Las imágenes agregadas allí se guardan y sirven desde el esquema de prueba. Ver [Datos de prueba](../datos-prueba/README.md) para el flujo y la separación de datos.

@@ -24,3 +24,7 @@ flowchart LR
 ```
 
 La foto y las sugerencias OCR permanecen en el navegador. Nada cambia en la base hasta confirmar el formulario. La API rechaza números repetidos para un proveedor; cada línea elige un producto existente o aporta `newProduct` con los datos requeridos. En el mismo `POST`, el backend crea productos nuevos, guarda encabezado y líneas, suma el stock y fija el costo del producto al último costo unitario recibido. Para kegs convierte cantidad de kegs × tamaño en litros antes de sumar stock y crear el movimiento. La transacción evita una factura parcialmente recibida. Se persisten los **datos** de la factura, no su imagen. El estado de pago `PENDING`, `PAID` u `OVERDUE` no cambia el momento de recepción del stock.
+
+## Área de prueba
+
+El área de prueba incluye facturas ficticias pagadas y pendientes que ingresan stock en el mismo esquema de prueba. Ver [Datos de prueba](../datos-prueba/README.md) para el flujo y la separación de datos.
