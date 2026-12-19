@@ -2,6 +2,10 @@
 
 La documentación técnica de cada módulo, con flujos de datos de frontend a backend y base de datos, está en [docs/modules/README.md](docs/modules/README.md).
 
+## Interfaz
+
+BarStock adapta la [guía visual de FleetTrack](GUIA_DISENO_FLEETTRACK.md) con una navegación compacta, indicadores integrados y modos oscuro y claro. Cambia el tema desde la cabecera incluso antes de iniciar sesión. En móvil usa el menú superior para moverte entre módulos. Consulta la [documentación de plataforma](docs/modules/plataforma/README.md#diseño-compartido) para mantener los estilos.
+
 ## Cash Tip Payout
 
 Después de iniciar sesión, la navegación separa **Bar Management** (inventario, facturas, ventas y usuarios) de **General Management**. Esta última contiene **Cash Tip Payout** en `/general/cash-tips`.

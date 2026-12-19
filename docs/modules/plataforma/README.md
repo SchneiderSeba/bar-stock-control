@@ -23,6 +23,10 @@ Al abrir la aplicación, `AuthGate` consulta `GET /api/auth/me`. Login y registr
 
 `App.tsx` carga catálogo, proveedores, facturas y dashboard para Bar Management mediante `reload`; las pantallas generales consultan sus propios endpoints. General Management incluye rutas de lista, alta y ficha de empleados. `SpaController` reenvía esas rutas al frontend para admitir navegación directa y recarga. Una mutación de Bar Management llama a `reload` para actualizar las propiedades de React. Las llamadas API son relativas a `/api`, así que Vite puede usar su proxy local y el JAR puede servir ambos lados bajo el mismo origen.
 
-La apariencia común se define en `frontend/src/styles.css`, `theme.css` y `design-system.css`, importados desde `main.tsx`. `theme.ts` usa el tema oscuro como valor inicial si no hay una preferencia guardada en `localStorage`; el usuario puede alternar entre oscuro y claro desde la cabecera. La paleta oscura, navegación, tarjetas, tablas, formularios, botones y estados se aplican a todas las rutas de Bar y General sin modificar sus datos ni endpoints.
+## Diseño compartido
 
-`design-system.css` también separa explícitamente los colores de ambos temas para las tarjetas de objetivos, el calendario y las series de gráficos. Los modales comparten proporciones, bordes y controles legibles en los dos temas.
+La interfaz adapta [la guía de FleetTrack](../../../GUIA_DISENO_FLEETTRACK.md) a la marca y la navegación de BarStock. [`theme.css`](../../../frontend/src/theme.css) concentra las dos paletas; [`styles.css`](../../../frontend/src/styles.css) define los controles y paneles comunes y [`design-system.css`](../../../frontend/src/design-system.css) define la estructura y el acceso.
+
+El tema oscuro es el predeterminado. El selector funciona en el acceso y dentro de la app; la elección se guarda como `barstock-theme` en el navegador, se aplica antes del primer render y se sincroniza entre pestañas. Si el almacenamiento no está disponible, el selector sigue funcionando en la pestaña actual.
+
+En escritorio los enlaces aparecen en la barra lateral, separados por Bar y General Management. Hasta 768 px se abren desde el menú superior: Escape o seleccionar una sección cierra el cajón y devuelve el foco al botón. Las tablas anchas se desplazan dentro de su panel. Las rutas, los permisos, la API y la base de datos no cambian.

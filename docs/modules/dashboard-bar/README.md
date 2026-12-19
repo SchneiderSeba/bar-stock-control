@@ -15,3 +15,7 @@ flowchart LR
 ```
 
 El backend calcula valor e ingreso potencial del inventario con la cantidad valorizable, costo y precio de los productos; marca stock bajo comparando saldo con mínimo. Para día, semana y mes compara ventas **estimadas** a partir de reportes `APPLIED` con compras de facturas fechadas en cada período. Los períodos usan `Europe/Dublin`; las ventas de reportes de varios días se distribuyen para la comparación. El frontend selecciona el período y dibuja los valores recibidos; cambiar la vista no escribe datos. Cambios en stock, facturas o ventas se reflejan tras `App.reload`. Las métricas mostradas no incluyen gastos operativos ni cierre de caja.
+
+## Presentación
+
+El dashboard muestra los cuatro indicadores de inventario en una banda encima de la comparación de ventas y compras. Los gráficos, sus etiquetas y las advertencias de stock usan los colores del tema activo. No cambian los períodos ni los cálculos.

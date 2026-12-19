@@ -20,3 +20,7 @@ Dos gráficos muestran las últimas cuatro semanas: horas asignadas frente a las
 Ambos gráficos usan `ComposedChart` de Recharts. El primero muestra barras de horas asignadas y una línea de horas esperadas. El segundo muestra barras de coste en euros y una línea de horas asignadas con eje derecho independiente en horas. Los tooltips y leyendas identifican cada unidad.
 
 Las series toman sus colores de variables del tema: tonos brillantes sobre fondo oscuro y verde/turquesa más profundos sobre fondo claro para mantener contraste.
+
+## Presentación
+
+El resumen usa una banda de indicadores y los gráficos de horas y costos comparten la paleta del tema activo. No cambian las métricas ni las fuentes.
