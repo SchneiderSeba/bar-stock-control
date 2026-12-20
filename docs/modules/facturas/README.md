@@ -3,7 +3,7 @@
 ## Código
 
 - Frontend `/invoices`: [`Invoices.tsx`](../../../frontend/src/Invoices.tsx) construye y revisa la factura; [`invoiceOcr.ts`](../../../frontend/src/invoiceOcr.ts) interpreta el OCR ejecutado en el navegador; [`api.ts`](../../../frontend/src/api.ts) envía los datos confirmados.
-- Backend: [`ApiController.java`](../../../src/main/java/com/barstock/api/ApiController.java), `GET/POST /api/invoices`; [`InvoiceReceiving`](../../../src/main/java/com/barstock/service/InvoiceReceiving.java) realiza la recepción transaccional.
+- Backend: [`ApiController.java`](../../../src/main/java/com/barstock/api/ApiController.java), `GET/POST /api/invoices`; [`InvoiceReceiving`](../../../src/main/java/com/barstock/service/InvoiceReceiving.java) realiza la recepción transaccional. [`InventoryReadController.java`](../../../src/main/java/com/barstock/api/InventoryReadController.java) publica las lecturas ligeras.
 - Datos: [`SupplierInvoice.java`](../../../src/main/java/com/barstock/model/SupplierInvoice.java), [`SupplierInvoiceItem.java`](../../../src/main/java/com/barstock/model/SupplierInvoiceItem.java), [`Product.java`](../../../src/main/java/com/barstock/model/Product.java) y [`StockMovement.java`](../../../src/main/java/com/barstock/model/StockMovement.java).
 
 ## Flujo
@@ -18,9 +18,10 @@ flowchart LR
   E --> F[(supplier_invoices + items)]
   E --> G[(products: nuevo item si corresponde; stock y costo)]
   E --> H[(stock_movements: PURCHASE)]
-  F --> I[App.reload: facturas, stock y dashboard]
-  G --> I
-  H --> I
+  F --> I[GET invoices/page: 25 encabezados]
+  I --> J[Al expandir: GET invoices/id/lines]
+  S[Proveedor elegido] --> O[GET suppliers/id/invoice-products]
+  O --> C
 ```
 
 La foto y las sugerencias OCR permanecen en el navegador. Nada cambia en la base hasta confirmar el formulario. La API rechaza números repetidos para un proveedor; cada línea elige un producto existente o aporta `newProduct` con los datos requeridos. En el mismo `POST`, el backend crea productos nuevos, guarda encabezado y líneas, suma el stock y fija el costo del producto al último costo unitario recibido. Para kegs convierte cantidad de kegs × tamaño en litros antes de sumar stock y crear el movimiento. La transacción evita una factura parcialmente recibida. Se persisten los **datos** de la factura, no su imagen. El estado de pago `PENDING`, `PAID` u `OVERDUE` no cambia el momento de recepción del stock.
@@ -37,3 +38,7 @@ El área de prueba incluye facturas ficticias pagadas y pendientes que ingresan 
 las líneas manuales o propuestas por OCR, incluyendo cantidades, unidades y
 subtotales. `Invoices.tsx` conserva la revisión y el envío de la factura.
 Si se deja la fecha vacía, la recepción usa el día comercial de Dublín.
+
+## Consultas bajo demanda
+
+La lista consulta `GET /api/invoices/page`: datos de encabezado y cantidad de líneas, 25 filas por página, por fecha e ID descendentes. [`InventoryReadRepository`](../../../src/main/java/com/barstock/repository/InventoryReadRepository.java) proyecta los campos y calcula la cantidad en SQL, sin materializar entidades de producto ni notas o líneas completas. Expandir una factura pide `GET /api/invoices/{id}/lines` con solo sus líneas y los campos de identificación/formato necesarios; si falla, se puede reintentar ahí. Al elegir un proveedor, el formulario solicita `GET /api/suppliers/{id}/invoice-products`, que obtiene los códigos y formatos de ese proveedor, incluidos vínculos heredados. Esa misma lista alimenta el selector y la sugerencia de OCR, sin imágenes ni catálogo global. Los contratos anteriores de listado y recepción quedan disponibles para otros clientes.

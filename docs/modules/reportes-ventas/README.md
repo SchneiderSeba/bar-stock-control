@@ -25,3 +25,9 @@ El CSV directo requiere SKU, cantidad vendida y mililitros vendidos. La importac
 ## Área de prueba
 
 El área de prueba incluye CSV ficticios listos y aplicados; el enlace de descarga conserva el espacio de prueba. Las unidades descontadas no afectan el inventario real. Ver [Datos de prueba](../datos-prueba/README.md) para el flujo y la separación de datos.
+
+Al previsualizar Product Mix, el selector de productos directos usa `GET /api/products/summary`: los campos escalares bastan para mostrar nombre, SKU interno y unidad, sin cargar imágenes ni asociaciones de proveedor.
+
+## Aplicación y concurrencia
+
+Al aplicar, el backend interpreta una sola vez el JSON guardado, indexa las deducciones por ID de producto, comprueba los saldos antes de escribir y devuelve las líneas confirmadas sin volver a leer el JSON. Bloquea los IDs del catálogo en orden con una consulta, antes de leer las versiones actuales de los productos afectados. Así no carga imágenes ni datos de los productos ajenos al reporte y una aplicación que estuvo esperando no falla por una versión anterior. Se mantiene el alcance del bloqueo: dos períodos solapados no pueden aplicarse a la vez aunque usen productos distintos. Dos períodos no solapados que descuenten el mismo producto vuelven a verificar el saldo bajo bloqueo. No se reducen los bloqueos sin medir primero las esperas con un volumen representativo.

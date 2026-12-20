@@ -31,3 +31,5 @@ flowchart LR
 El generador fecha los ejemplos con el mismo
 [`BusinessCalendar`](../../../src/main/java/com/barstock/service/BusinessCalendar.java)
 que el backend operativo: día de Dublín y comienzo de semana el lunes.
+
+Generar o borrar ejemplos no precarga datos de otros módulos. Al volver a una pantalla, esa pantalla consulta el estado actual del área que esté activa.

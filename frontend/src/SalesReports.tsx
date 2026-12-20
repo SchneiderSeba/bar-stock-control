@@ -10,7 +10,7 @@ const statuses={READY:'Listo para aplicar',REJECTED:'Rechazado',APPLIED:'Aplicad
 const date=(value:string)=>new Date(value).toLocaleString('es')
 const stockDecrease=(value:number)=>new Intl.NumberFormat('es-ES',{maximumFractionDigits:3}).format(value)
 
-export default function SalesReports({reload}:{reload:()=>Promise<void>}){
+export default function SalesReports(){
  const [reports,setReports]=useState<SalesReport[]>([]),[selected,setSelected]=useState<SalesReport>(),[busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[error,setError]=useState(''),[period,setPeriod]=useState<'DAILY'|'WEEKLY'|'MONTHLY'>('DAILY')
  const [csvPreview,setCsvPreview]=useState<CsvPreview>(),[csvRecipes,setCsvRecipes]=useState<MenuRecipe[]>([]),[csvChoices,setCsvChoices]=useState<Record<string,number|null>>({}),[previewBusy,setPreviewBusy]=useState(false)
  async function load(){setError('');try{setReports(await api.salesReports())}catch(e){setError(e instanceof Error?e.message:'No se pudo cargar el historial.')}finally{setLoading(false)}}
@@ -24,7 +24,7 @@ export default function SalesReports({reload}:{reload:()=>Promise<void>}){
   if(changed.length&&!window.confirm(`¿Confirmar ${changed.length} vínculos nuevos entre SKU de venta y recetas? Se reutilizarán en futuros reportes.`))return
   body.append('recipeLinks',JSON.stringify(csvPreview.items.map(item=>({sku:item.sku,recipeId:csvChoices[item.sku]||null}))))
   setBusy(true);setError('');try{const report=await api.uploadSalesReport(body);setSelected(report);setReports(current=>[report,...current.filter(r=>r.id!==report.id)])}catch(e){setError(e instanceof Error?e.message:'No se pudo cargar el reporte.')}finally{setBusy(false)}}
- async function apply(report:SalesReport){setBusy(true);setError('');try{const result=await api.applySalesReport(report.id);setSelected(result);setReports(current=>current.map(r=>r.id===result.id?result:r));await reload()}catch(e){setError(e instanceof Error?e.message:'No se pudo aplicar el reporte.')}finally{setBusy(false)}}
+ async function apply(report:SalesReport){setBusy(true);setError('');try{const result=await api.applySalesReport(report.id);setSelected(result);setReports(current=>current.map(r=>r.id===result.id?result:r))}catch(e){setError(e instanceof Error?e.message:'No se pudo aplicar el reporte.')}finally{setBusy(false)}}
  const latest=reports[0]
  return <>
   <ProductMixForm onUploaded={report=>{setSelected(report);setReports(current=>[report,...current.filter(r=>r.id!==report.id)])}}/>

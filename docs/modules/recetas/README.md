@@ -20,3 +20,5 @@ Las cantidades de ingredientes se ingresan en L o ml y se normalizan para calcul
 ## Área de prueba
 
 El área de prueba incluye dos recetas ficticias que apuntan únicamente a productos del catálogo de prueba. Ver [Datos de prueba](../datos-prueba/README.md) para el flujo y la separación de datos.
+
+El selector de ingredientes recibe `GET /api/products/summary` cuando se abre Recetas. La proyección escalar del catálogo conserva identificadores, nombre, formato y estado; no hidrata imágenes ni códigos de proveedores. Los productos inactivos previamente vinculados siguen disponibles al editar.

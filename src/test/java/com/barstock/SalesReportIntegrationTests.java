@@ -15,11 +15,16 @@ import com.barstock.model.StockMovement;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.io.ByteArrayOutputStream;
+import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.junit.jupiter.api.Assertions.*;
 
 @SpringBootTest @AutoConfigureMockMvc @WithMockUser
@@ -205,5 +210,68 @@ class SalesReportIntegrationTests {
         long unconfigured=product("SALE-NO-VOLUME","case",null);
         JsonNode missingVolume=upload("SKU,cantidad vendida,mililitros vendidos\nSALE-NO-VOLUME,1,10","DAILY","2031-10-01");
         assertEquals("REJECTED",missingVolume.get("status").asText());assertTrue(missingVolume.get("errors").get(0).asText().contains("Configura los ml"));
+    }
+
+    @Test void simultaneousOverlappingReportsCannotApplyEvenWithDisjointProducts() throws Exception {
+        long left = product("RACE-DISJOINT-A", "bottle", 700);
+        long right = product("RACE-DISJOINT-B", "bottle", 700);
+        receive(left, right, "RACE-DISJOINT-RECEIVE");
+        long a = readySale("RACE-DISJOINT-A", 7, "2035-02-01");
+        long b = readySale("RACE-DISJOINT-B", 7, "2035-02-01");
+
+        assertEquals(List.of(200, 409), applyConcurrently(a, b));
+        assertEquals(13, stock(left) + stock(right));
+        assertSingleSale(left, right);
+    }
+
+    @Test void simultaneousNonOverlappingReportsRecheckBalanceForSameProduct() throws Exception {
+        long shared = product("RACE-SHARED-A", "bottle", 700);
+        long other = product("RACE-SHARED-B", "bottle", 700);
+        receive(shared, other, "RACE-SHARED-RECEIVE");
+        long a = readySale("RACE-SHARED-A", 7, "2035-03-01");
+        long b = readySale("RACE-SHARED-A", 7, "2035-03-02");
+
+        assertEquals(List.of(200, 400), applyConcurrently(a, b));
+        assertEquals(3, stock(shared));
+        assertEquals(10, stock(other));
+        assertSingleSale(shared, other);
+    }
+
+    private long readySale(String sku, int quantity, String date) throws Exception {
+        JsonNode report = upload("sku,cantidad vendida,mililitros vendidos\n" + sku + "," + quantity + ",0", "DAILY", date);
+        assertEquals("READY", report.get("status").asText());
+        return report.get("id").asLong();
+    }
+
+    private List<Integer> applyConcurrently(long a, long b) throws Exception {
+        var pool = Executors.newFixedThreadPool(2);
+        var ready = new CountDownLatch(2);
+        var start = new CountDownLatch(1);
+        try {
+            var first = pool.submit(() -> applyAfterBarrier(a, ready, start));
+            var second = pool.submit(() -> applyAfterBarrier(b, ready, start));
+            assertTrue(ready.await(5, TimeUnit.SECONDS));
+            start.countDown();
+            int left = first.get(20, TimeUnit.SECONDS), right = second.get(20, TimeUnit.SECONDS);
+            return List.of(Math.min(left, right), Math.max(left, right));
+        } finally {
+            start.countDown();
+            pool.shutdownNow();
+        }
+    }
+
+    private int applyAfterBarrier(long id, CountDownLatch ready, CountDownLatch start) throws Exception {
+        ready.countDown();
+        if (!start.await(5, TimeUnit.SECONDS)) throw new IllegalStateException("Race did not start");
+        return mvc.perform(post("/api/sales-reports/" + id + "/apply").with(user("sales-race")).with(csrf()))
+            .andReturn().getResponse().getStatus();
+    }
+
+    private void assertSingleSale(long first, long second) {
+        long count = 0;
+        for (long productId : List.of(first, second))
+            count += movements.findAllByProductIdOrderByCreatedAtDescIdDesc(productId).stream()
+                .filter(movement -> movement.getMovementType() == StockMovement.Type.SALE).count();
+        assertEquals(1, count);
     }
 }

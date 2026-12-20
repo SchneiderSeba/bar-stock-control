@@ -51,7 +51,7 @@ public class ApiController {
 
     @GetMapping("/products") public List<Product> listProducts() { return products.findAllByOrderByNameAsc(); }
     @GetMapping("/products/{id}/movements") public List<MovementView> productMovements(@PathVariable Long id) {
-        product(id);
+        if (!products.existsById(id)) throw notFound("Product");
         return movements.findAllByProductIdOrderByCreatedAtDescIdDesc(id).stream().map(m -> new MovementView(m.getId(),m.getMovementType(),m.getQuantityChange(),m.getReferenceType(),m.getReferenceId(),m.getReason(),m.getCreatedAt())).toList();
     }
     public record MovementView(Long id,StockMovement.Type movementType,BigDecimal quantityChange,String referenceType,Long referenceId,String reason,java.time.Instant createdAt) {}

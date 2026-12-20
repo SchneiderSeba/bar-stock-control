@@ -13,6 +13,7 @@ import java.time.LocalDate;
 import java.time.ZoneId;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.hamcrest.Matchers.containsString;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
@@ -69,6 +70,11 @@ class TestWorkspaceIntegrationTests {
         assertEquals(3, getJson(demo(get("/api/sales-reports"))).size());
         assertEquals(3, getJson(demo(get("/api/general/employees"))).size());
         assertEquals(1, getJson(demo(get("/api/tips/periods"))).size());
+        var tipSummaries = getJson(demo(get("/api/tips/periods/summary")));
+        assertEquals(1, tipSummaries.size());
+        var tipDetail = getJson(demo(get("/api/tips/periods/" + tipSummaries.get(0).get("id").asLong())));
+        assertTrue(tipDetail.path("hours").isArray());
+        assertEquals(tipSummaries.get(0).get("startDate"), tipDetail.get("startDate"));
         assertEquals("equipo.demo@example.invalid", getJson(demo(get("/api/admin/users"))).get(0).get("email").asText());
         var today = LocalDate.now(ZoneId.of("Europe/Dublin"));
         var start = today.minusDays(31).toString();
@@ -81,7 +87,7 @@ class TestWorkspaceIntegrationTests {
 
         mvc.perform(admin(delete(CONTROL)).with(csrf())).andExpect(status().isOk()).andExpect(jsonPath("$.generated").value(false));
         for (var path : new String[]{"/api/products","/api/suppliers","/api/invoices","/api/recipes",
-                "/api/sales-reports","/api/general/employees","/api/tips/periods","/api/admin/users"}) {
+                "/api/sales-reports","/api/general/employees","/api/tips/periods","/api/tips/periods/summary","/api/admin/users"}) {
             assertEquals(0, getJson(demo(get(path))).size(), path);
         }
         assertEquals(real, getJson(admin(get("/api/products"))));

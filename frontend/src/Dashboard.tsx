@@ -4,7 +4,7 @@ import ProductLink from './ProductLink'
 import {Icon,type IconName} from './WorkspaceChrome'
 import {calendarDate,euro} from './businessCalendar'
 import {pricedQuantity,stockUnit} from './inventory'
-import type {DashboardData,DashboardPeriod,MonthMetrics,Product} from './types'
+import type {DashboardData,DashboardPeriod,MonthMetrics,ProductSummary} from './types'
 
 const compactEuro=new Intl.NumberFormat('es-ES',{style:'currency',currency:'EUR',notation:'compact',maximumFractionDigits:1})
 const periodNames:Record<DashboardPeriod,string>={DAY:'Día',WEEK:'Semana',MONTH:'Mes'}
@@ -56,7 +56,7 @@ function PeriodCharts({data}:{data:DashboardData}){
  </section>
 }
 
-export default function Dashboard({data,products}:{data:DashboardData;products:Product[]}){
+export default function Dashboard({data,products}:{data:DashboardData;products:ProductSummary[]}){
  const low=products.filter(p=>p.stock<=p.minimumStock)
  const max=Math.max(0,...products.map(product=>pricedQuantity(product)*product.costPrice))
  const margin=data.potentialRevenue?data.potentialProfit/data.potentialRevenue*100:0

@@ -3,6 +3,7 @@ package com.barstock.api;
 import com.barstock.model.TipEmployee;
 import com.barstock.tips.EmployeeService;
 import com.barstock.tips.TipPayoutService;
+import com.barstock.tips.TipPayoutService.PeriodSummary;
 import com.barstock.tips.TipPayoutService.PeriodView;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
@@ -49,6 +50,16 @@ public class TipController {
     @GetMapping("/periods")
     public List<PeriodView> periods() {
         return payouts.list();
+    }
+
+    @GetMapping("/periods/summary")
+    public List<PeriodSummary> periodSummaries() {
+        return payouts.summaries();
+    }
+
+    @GetMapping("/periods/{id}")
+    public PeriodView period(@PathVariable Long id) {
+        return payouts.detail(id);
     }
 
     @PostMapping("/periods")

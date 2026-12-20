@@ -1,13 +1,13 @@
 import {useEffect,useState,type FormEvent} from 'react'
 import {api} from './api'
 import ProductLink from './ProductLink'
-import type {MenuRecipe,Product} from './types'
+import type {MenuRecipe,ProductSummary} from './types'
 import './recipes.css'
 
 type IngredientDraft={productId:number;amount:string;unit:'ml'|'L'}
 const blank=():IngredientDraft=>({productId:0,amount:'',unit:'ml'})
 
-export default function Recipes({products}:{products:Product[]}){
+export default function Recipes({products}:{products:ProductSummary[]}){
  const [recipes,setRecipes]=useState<MenuRecipe[]>([]),[loading,setLoading]=useState(true),[busy,setBusy]=useState(false),[error,setError]=useState('')
  const [editing,setEditing]=useState<number>(),[name,setName]=useState(''),[ingredients,setIngredients]=useState<IngredientDraft[]>([blank()])
  useEffect(()=>{api.recipes().then(setRecipes).catch(e=>setError(e instanceof Error?e.message:'No se pudieron cargar las recetas.')).finally(()=>setLoading(false))},[])

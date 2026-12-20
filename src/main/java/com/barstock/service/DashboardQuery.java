@@ -1,11 +1,12 @@
 package com.barstock.service;
 
-import com.barstock.model.Product;
+import com.barstock.api.InventoryViews.ProductSummary;
 import com.barstock.model.SalesReport;
-import com.barstock.model.SupplierInvoice;
 import com.barstock.repository.InvoiceRepository;
-import com.barstock.repository.ProductRepository;
+import com.barstock.repository.InventoryReadRepository;
 import com.barstock.repository.SalesReportRepository;
+import com.barstock.repository.SalesReportRepository.DashboardReport;
+import com.barstock.repository.InvoiceRepository.DailyPurchases;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -14,6 +15,7 @@ import com.fasterxml.jackson.databind.ObjectReader;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -24,17 +26,18 @@ import java.time.temporal.ChronoUnit;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 @Service
 public class DashboardQuery {
     private static final Logger LOG = LoggerFactory.getLogger(DashboardQuery.class);
-    private final ProductRepository products;
+    private final InventoryReadRepository products;
     private final InvoiceRepository invoices;
     private final SalesReportRepository salesReports;
     private final BusinessCalendar calendar;
     private final ObjectReader reportLines;
 
-    public DashboardQuery(ProductRepository products, InvoiceRepository invoices, SalesReportRepository salesReports,
+    public DashboardQuery(InventoryReadRepository products, InvoiceRepository invoices, SalesReportRepository salesReports,
                           BusinessCalendar calendar, ObjectMapper json) {
         this.products = products;
         this.invoices = invoices;
@@ -45,16 +48,15 @@ public class DashboardQuery {
                 .with(DeserializationFeature.FAIL_ON_TRAILING_TOKENS);
     }
 
-    @Transactional(readOnly = true)
+    @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
     public Dashboard read() {
-        List<Product> catalog = products.findAll();
-        List<SupplierInvoice> allInvoices = invoices.findAll();
+        List<ProductSummary> catalog = products.productAll();
         BigDecimal stockValue = catalog.stream()
-                .map(p -> p.getPricedQuantity().multiply(p.getCostPrice())).reduce(BigDecimal.ZERO, BigDecimal::add);
+                .map(p -> pricedQuantity(p).multiply(p.costPrice())).reduce(BigDecimal.ZERO, BigDecimal::add);
         BigDecimal revenue = catalog.stream()
-                .map(p -> p.getPricedQuantity().multiply(p.getSellingPrice())).reduce(BigDecimal.ZERO, BigDecimal::add);
-        long lowStock = catalog.stream().filter(p -> p.getStock().compareTo(p.getMinimumStock()) <= 0).count();
-        BigDecimal purchases = allInvoices.stream().map(SupplierInvoice::getTotal).reduce(BigDecimal.ZERO, BigDecimal::add);
+                .map(p -> pricedQuantity(p).multiply(p.sellingPrice())).reduce(BigDecimal.ZERO, BigDecimal::add);
+        long lowStock = catalog.stream().filter(p -> p.stock().compareTo(p.minimumStock()) <= 0).count();
+        BigDecimal purchases = Objects.requireNonNullElse(invoices.totalPurchases(), BigDecimal.ZERO);
 
         LocalDate today = calendar.today();
         LocalDate month = today.withDayOfMonth(1);
@@ -68,33 +70,42 @@ public class DashboardQuery {
         LocalDate first = previousMonth.start().isBefore(previousWeek.start()) ? previousMonth.start() : previousWeek.start();
         LocalDate last = currentMonth.end().isAfter(currentWeek.end()) ? currentMonth.end() : currentWeek.end();
         DateRange overall = new DateRange(first, last);
-        List<ReportSubtotal> reports = salesReports.findAllByStatus(SalesReport.Status.APPLIED).stream()
-                .filter(report -> overall.overlaps(report.startDate, report.endDate))
-                .map(this::readReport).toList();
+        List<ReportSubtotal> reports = salesReports.findForDashboard(SalesReport.Status.APPLIED, overall.start(), overall.end())
+                .stream().map(this::readReport).toList();
+        List<DailyPurchases> dailyPurchases = invoices.dailyPurchasesBetween(overall.start(), overall.end());
 
-        MonthMetrics prior = period(previousMonth, allInvoices, reports);
-        MonthMetrics current = period(currentMonth, allInvoices, reports);
+        MonthMetrics prior = period(previousMonth, dailyPurchases, reports);
+        MonthMetrics current = period(currentMonth, dailyPurchases, reports);
         Map<DashboardPeriod, PeriodComparison> comparisons = new EnumMap<>(DashboardPeriod.class);
-        comparisons.put(DashboardPeriod.DAY, compare(previousDay, currentDay, allInvoices, reports));
-        comparisons.put(DashboardPeriod.WEEK, compare(previousWeek, currentWeek, allInvoices, reports));
+        comparisons.put(DashboardPeriod.DAY, compare(previousDay, currentDay, dailyPurchases, reports));
+        comparisons.put(DashboardPeriod.WEEK, compare(previousWeek, currentWeek, dailyPurchases, reports));
         comparisons.put(DashboardPeriod.MONTH, new PeriodComparison(prior, current));
         return new Dashboard(stockValue, revenue, revenue.subtract(stockValue), purchases, catalog.size(), lowStock,
                 new MonthlyComparison(prior, current), comparisons);
     }
 
-    private ReportSubtotal readReport(SalesReport report) {
+    private static BigDecimal pricedQuantity(ProductSummary product) {
+        return "keg".equals(product.unit())
+                ? product.stock().divide(BigDecimal.valueOf(product.kegSizeLitres()), MathContext.DECIMAL64)
+                : product.stock();
+    }
+
+    private ReportSubtotal readReport(DashboardReport report) {
         BigDecimal total;
         try {
-            total = subtotal(report.linesJson);
+            total = subtotal(report.getLinesJson());
         } catch (IllegalArgumentException | JsonProcessingException invalid) {
             // Do not log the uploaded contents or parser exception fields.
-            LOG.warn("Excluding sales report {} from dashboard: invalid lines or missing price snapshot", report.id);
+            LOG.warn("Excluding sales report {} from dashboard: invalid lines or missing price snapshot", report.getId());
             total = null;
         }
-        return new ReportSubtotal(report.startDate, report.endDate, total);
+        return new ReportSubtotal(report.getStartDate(), report.getEndDate(), total);
     }
 
     private BigDecimal subtotal(String lines) throws JsonProcessingException {
+        if (lines == null) {
+            throw new IllegalArgumentException("Expected stored consumption lines");
+        }
         JsonNode rows = reportLines.readTree(lines);
         if (!rows.isArray()) {
             throw new IllegalArgumentException("Expected an array of consumption lines");
@@ -120,11 +131,11 @@ public class DashboardQuery {
     }
 
     private PeriodComparison compare(DateRange previous, DateRange current,
-                                     List<SupplierInvoice> allInvoices, List<ReportSubtotal> reports) {
-        return new PeriodComparison(period(previous, allInvoices, reports), period(current, allInvoices, reports));
+                                     List<DailyPurchases> dailyPurchases, List<ReportSubtotal> reports) {
+        return new PeriodComparison(period(previous, dailyPurchases, reports), period(current, dailyPurchases, reports));
     }
 
-    private MonthMetrics period(DateRange range, List<SupplierInvoice> allInvoices, List<ReportSubtotal> reports) {
+    private MonthMetrics period(DateRange range, List<DailyPurchases> dailyPurchases, List<ReportSubtotal> reports) {
         BigDecimal sales = BigDecimal.ZERO;
         int accepted = 0;
         int excluded = 0;
@@ -144,9 +155,9 @@ public class DashboardQuery {
             sales = sales.add(report.value().multiply(ratio));
             accepted++;
         }
-        BigDecimal purchases = allInvoices.stream()
-                .filter(invoice -> range.overlaps(invoice.getInvoiceDate(), invoice.getInvoiceDate()))
-                .map(SupplierInvoice::getTotal).reduce(BigDecimal.ZERO, BigDecimal::add);
+        BigDecimal purchases = dailyPurchases.stream()
+                .filter(day -> range.overlaps(day.getDate(), day.getDate()))
+                .map(DailyPurchases::getAmount).reduce(BigDecimal.ZERO, BigDecimal::add);
         sales = sales.setScale(2, RoundingMode.HALF_UP);
         purchases = purchases.setScale(2, RoundingMode.HALF_UP);
         return new MonthMetrics(range.start(), range.end(), sales, purchases, sales.subtract(purchases), accepted, excluded);

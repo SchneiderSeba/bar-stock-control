@@ -67,6 +67,32 @@ La mejor primera optimización es dejar de pedir datos que la pantalla no usa. L
 
 Medir en una réplica de pruebas con datos ficticios representativos del piloto y con diez veces ese volumen. Registrar SQL por acción, bytes, mediana, percentil 95 y esperas de bloqueo. Mantener el mismo conjunto de datos antes y después. Si las consultas ya cumplen los tiempos acordados, posponer cachés y colas.
 
+### Estado de implementación
+
+- ✅ **Turnos y navegación:** cada ruta carga los recursos que necesita. El calendario ya no solicita catálogo, proveedores, facturas ni métricas de Bar.
+- ✅ **Dashboard de Bar:** una consulta proyecta solo los reportes aplicados que pueden entrar en las seis ventanas; se interpreta cada JSON una vez. PostgreSQL suma compras por fecha y conserva el total histórico separado. La valoración del catálogo lee campos escalares, sin fotos ni asociaciones. Las ventanas y su prorrateo no cambian.
+- ✅ **Propinas:** la lista devuelve cabeceras; se consulta el detalle de la semana seleccionada. Confirmar, pagar, importar o editar reemplaza el resultado visible con la respuesta de escritura. El Dashboard General conserva su API previa.
+- ✅ **Catálogo y facturación:** las listas de productos y facturas cargan páginas de 25 cabeceras. Los SKU asociados y el historial de un producto se consultan en su ficha; las líneas de factura solo al expandirla. La factura nueva pide las opciones del proveedor al seleccionarlo.
+- ✅ **Ventas:** las deducciones se indexan por producto y se reusa la lectura del JSON para responder. El bloqueo global se obtiene en orden y en una sola consulta antes de leer versiones vigentes, evitando que una espera termine en un error de versión. Las dos carreras (períodos solapados con productos distintos y períodos distintos con stock compartido) tienen pruebas. No se restringe el alcance del bloqueo sin medir las esperas representativas del piloto.
+
+**Mediciones locales, no de producción.** Las comparaciones mantienen los mismos datos sintéticos antes y después. Los tiempos dependen del entorno y no incluyen una red real. El benchmark del dashboard aisló reportes y compras antes de conectar la proyección del catálogo.
+
+| Acción | Datos de prueba | Antes → después |
+| --- | --- | --- |
+| Propinas, abrir una semana | 1 período, 5 empleados × 14 días | 4 → 5 consultas SQL; 5.752 → 5.802 bytes JSON |
+| Propinas, abrir una semana | 26 períodos, 5 empleados × 14 días por período | 54 → 5 consultas SQL; 132.844 → 7.094 bytes JSON |
+| Propinas, recarga adicional por edición | 1 / 26 períodos | 4 / 54 consultas SQL → 0; la escritura y su respuesta se conservan |
+| Dashboard, GET | 62 reportes y 248 facturas | Mediana 11,15 → 17,97 ms; p95 32,40 → 29,21 ms |
+| Dashboard, GET | 620 reportes y 2.480 facturas | Mediana 72,31 → 36,25 ms; p95 97,49 → 70,80 ms; mismo JSON |
+| Dashboard, GET integrado con catálogo | 40 productos, 30 facturas y 21 reportes | 44 → 7 sentencias en PostgreSQL; mediana 19,5 → 10,0 ms; p95 32,1 → 18,5 ms |
+| Dashboard, GET integrado con catálogo | 400 productos, 300 facturas y 210 reportes | 404 → 7 sentencias en PostgreSQL; mediana 81,9 → 7,6 ms; p95 104,7 → 20,6 ms; JSON idéntico |
+| Catálogo / facturas, primera página | 20 productos y 20 facturas | 26 → 1 / 21 → 1 consultas SQL; 12.029 → 5.601 / 29.333 → 3.248 bytes JSON |
+| Catálogo / facturas, primera página | 200 productos y 200 facturas | 206 → 1 / 201 → 1 consultas SQL; 105.239 → 5.905 / 296.195 → 4.126 bytes JSON; p95 149,20 → 3,43 / 107,90 → 2,10 ms |
+| Ventas, aplicar | 100 productos, 5 afectados | 318 → 20 sentencias SQL; mediana 56,47 → 16,35 ms; p95 167,23 → 27,40 ms |
+| Ventas, aplicar | 1.000 productos, 5 afectados | 3.018 → 20 sentencias SQL; mediana 350,97 → 23,52 ms; p95 538,05 → 35,09 ms |
+
+El ensayo integrado del dashboard usó HTTP local, PostgreSQL 17.6, 5 calentamientos y 30 mediciones por versión; las sentencias se cuentan con `pg_stat_statements`. En el dashboard aislado se cambiaron 7 consultas por 8; la mejora es que deja de cargar todas las entidades de reportes y facturas, no reducir el número de consultas de ese experimento. En el caso de 200 registros, la asignación mediana de memoria en el hilo de la petición (no el consumo total del servidor) bajó de 9,45 a 0,22 MB para catálogo y de 17,00 a 0,18 MB para facturas. Las páginas devuelven menos filas por diseño. No se cambiaron cachés, colas, almacenamiento de imágenes ni el aislamiento de datos; quedan sin medir las esperas de bloqueo del piloto.
+
 ## 4. Legibilidad, duplicación y responsabilidades
 
 Mantendría el monolito y separaría por casos de uso dentro del mismo proyecto. [ShiftController](../src/main/java/com/barstock/api/ShiftController.java#L15) ya ofrece un ejemplo pequeño de contrato de entrada y salida explícito. Para operaciones CRUD sencillas es suficiente.

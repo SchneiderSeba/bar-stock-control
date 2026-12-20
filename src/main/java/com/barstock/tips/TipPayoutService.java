@@ -55,6 +55,7 @@ public class TipPayoutService {
     public record Payout(Long employeeId, String name, TipEmployee.Team team, BigDecimal week1Hours, BigDecimal week2Hours,
                          BigDecimal week1Exact, BigDecimal week2Exact, BigDecimal week1Cash, BigDecimal week2Cash) {}
     public record Week(BigDecimal cash, BigDecimal floorPool, BigDecimal kitchenPool, BigDecimal rounded, BigDecimal remainder) {}
+    public record PeriodSummary(Long id, LocalDate startDate, TipPeriod.Status status) {}
     public record PeriodView(Long id, LocalDate startDate, TipPeriod.Status status, List<DayView> days, List<HoursView> hours,
                              Week week1, Week week2, List<Payout> payouts, List<String> errors,
                              String calculationVersion, boolean reconstructed) {}
@@ -67,6 +68,18 @@ public class TipPayoutService {
     @Transactional(readOnly = true)
     public List<PeriodView> list() {
         return periods.findAllByOrderByStartDateDesc().stream().map(this::read).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<PeriodSummary> summaries() {
+        return periods.findHeaders().stream()
+                .map(p -> new PeriodSummary(p.getId(), p.getStartDate(), p.getStatus()))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public PeriodView detail(Long id) {
+        return read(periods.findById(id).orElseThrow(() -> missing("Período")));
     }
 
     @Transactional

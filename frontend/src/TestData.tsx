@@ -2,7 +2,7 @@ import {useEffect,useRef,useState} from 'react'
 import {testDataApi} from './api'
 import {isTestWorkspace,switchWorkspace} from './testWorkspace'
 
-export default function TestData({onChange}:{onChange:()=>void}){
+export default function TestData(){
  const sandbox=isTestWorkspace()
  const [generated,setGenerated]=useState<boolean>()
  const [error,setError]=useState('')
@@ -20,7 +20,6 @@ export default function TestData({onChange}:{onChange:()=>void}){
    const result=await (clear?testDataApi.clear():testDataApi.generate())
    setGenerated(result.generated)
    setNotice(clear?'Área de prueba vaciada. Tus datos reales no se modificaron.':'Datos generados. Entrá al área de prueba para explorarlos.')
-   onChange()
   }catch(e){setError(e instanceof Error?e.message:'No se pudo completar la operación.')}
   finally{setBusy(false)}
  }

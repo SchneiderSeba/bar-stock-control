@@ -8,7 +8,6 @@ import com.barstock.repository.SalesReportRepository;
 import com.barstock.repository.StockMovementRepository;
 import com.barstock.service.BusinessCalendar;
 import jakarta.persistence.EntityManager;
-import jakarta.persistence.LockModeType;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -45,25 +44,32 @@ public class SalesReportApplication {
         if (report.status != SalesReport.Status.READY)
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Solo puedes aplicar un reporte listo, una vez");
 
-        // Preserve the existing cross-report stock/overlap synchronization by locking in ID order.
-        List<Product> all = products.findAll();
-        all.sort(Comparator.comparing(Product::getId));
-        Map<Long, Product> catalog = new HashMap<>();
-        for (Product product : all) {
-            em.lock(product, LockModeType.PESSIMISTIC_WRITE);
-            em.refresh(product);
-            catalog.put(product.getId(), product);
-        }
+        // Keep the existing overlap synchronization on the entire catalog in ID order.
+        // Lock IDs before loading Product versions. Loading pre-lock versions instead can cause
+        // a stale-version failure when another report commits while this one waits.
+        Set<Long> lockedProductIds = new HashSet<>();
+        for (Object idValue : em.createNativeQuery("select id from products order by id for update").getResultList())
+            lockedProductIds.add(((Number) idValue).longValue());
         if (reports.existsByStatusAndStartDateLessThanEqualAndEndDateGreaterThanEqual(SalesReport.Status.APPLIED, report.endDate, report.startDate))
             throw new ResponseStatusException(HttpStatus.CONFLICT, "El período se superpone con un reporte aplicado");
 
-        Map<Long, BigDecimal> totals = new TreeMap<>();
-        List<StockConsumption.Line> snapshots = new ArrayList<>();
-        for (StockConsumption.Line line : codec.view(report).lines()) {
-            Product product = catalog.get(line.productId());
+        ReportView pending = codec.view(report);
+        Set<Long> affectedIds = new HashSet<>();
+        for (StockConsumption.Line line : pending.lines()) {
             if (line.stockDecrease() == null || line.stockDecrease().signum() < 0)
                 throw bad("Cantidad inválida en el reporte guardado");
+            if (line.stockDecrease().signum() > 0 && lockedProductIds.contains(line.productId()))
+                affectedIds.add(line.productId());
+        }
+        Map<Long, Product> catalog = new HashMap<>();
+        for (Product product : products.findAllById(affectedIds))
+            catalog.put(product.getId(), product);
+
+        Map<Long, ProductDeduction> deductions = new TreeMap<>();
+        List<StockConsumption.Line> snapshots = new ArrayList<>();
+        for (StockConsumption.Line line : pending.lines()) {
             if (line.stockDecrease().signum() == 0) continue;
+            Product product = catalog.get(line.productId());
             if (product == null || !product.isActive())
                 throw bad("Producto inexistente o inactivo: " + line.productName());
             if (!Objects.equals(line.stockUnit(), StockConsumption.unit(product)))
@@ -75,15 +81,15 @@ public class SalesReportApplication {
                 throw bad("Precio de venta inválido en el reporte guardado");
             // Only a still-pending legacy report can get its first price now. Never rewrite an applied report.
             snapshots.add(line.revenuePricePerStockUnit() == null ? line.withPrice(StockConsumption.price(product)) : line);
-            totals.merge(line.productId(), line.stockDecrease(), BigDecimal::add);
+            deductions.merge(line.productId(), new ProductDeduction(product, line.stockDecrease()), ProductDeduction::plus);
         }
-        for (var entry : totals.entrySet()) {
-            Product product = catalog.get(entry.getKey());
-            if (product.getStock().compareTo(entry.getValue()) < 0) throw bad("Stock insuficiente: " + product.getName());
+        for (ProductDeduction deduction : deductions.values()) {
+            Product product = deduction.product();
+            if (product.getStock().compareTo(deduction.quantity()) < 0) throw bad("Stock insuficiente: " + product.getName());
         }
-        for (var entry : totals.entrySet()) {
-            Product product = catalog.get(entry.getKey());
-            BigDecimal decrease = entry.getValue();
+        for (ProductDeduction deduction : deductions.values()) {
+            Product product = deduction.product();
+            BigDecimal decrease = deduction.quantity();
             product.setStock(product.getStock().subtract(decrease));
             StockMovement movement = new StockMovement();
             movement.setProduct(product);
@@ -96,9 +102,15 @@ public class SalesReportApplication {
         }
 
         codec.saveLines(report, snapshots);
-        report.productCount = totals.size();
+        report.productCount = deductions.size();
         report.status = SalesReport.Status.APPLIED;
         report.appliedAt = calendar.now();
-        return codec.view(reports.save(report));
+        return codec.view(reports.save(report), List.copyOf(snapshots), pending.errors());
+    }
+
+    private record ProductDeduction(Product product, BigDecimal quantity) {
+        ProductDeduction plus(ProductDeduction other) {
+            return new ProductDeduction(product, quantity.add(other.quantity));
+        }
     }
 }

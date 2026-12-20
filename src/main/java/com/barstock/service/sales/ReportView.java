@@ -28,12 +28,16 @@ public record ReportView(Long id, String fileName, SalesReport.Format format, Sa
                         ? line.withDecrease(StockConsumption.quantity(line.sold()), 1)
                         : line).toList();
                 }
-                return new ReportView(report.id, report.fileName, report.format == null ? SalesReport.Format.CSV : report.format,
-                    report.period, report.startDate, report.endDate, report.status, report.uploadedAt, report.appliedAt,
-                    report.rowCount, report.productCount, lines, json.readValue(report.errorsJson, new TypeReference<>() {}));
+                return view(report, lines, json.readValue(report.errorsJson, new TypeReference<>() {}));
             } catch (com.fasterxml.jackson.core.JsonProcessingException e) {
                 throw new IllegalStateException("Reporte guardado inválido", e);
             }
+        }
+
+        ReportView view(SalesReport report, List<StockConsumption.Line> lines, List<String> errors) {
+            return new ReportView(report.id, report.fileName, report.format == null ? SalesReport.Format.CSV : report.format,
+                report.period, report.startDate, report.endDate, report.status, report.uploadedAt, report.appliedAt,
+                report.rowCount, report.productCount, lines, errors);
         }
 
         public void saveLines(SalesReport report, List<StockConsumption.Line> lines) {

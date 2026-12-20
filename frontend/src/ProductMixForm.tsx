@@ -1,13 +1,13 @@
 import {businessToday} from './businessCalendar'
 import {useState,type FormEvent} from 'react'
 import {api} from './api'
-import type {MenuRecipe,Product,ProductMixPreview,ProductMixRecipe,SalesReport} from './types'
+import type {MenuRecipe,ProductSummary,ProductMixPreview,ProductMixRecipe,SalesReport} from './types'
 import './product-mix.css'
 
 const empty=(itemName:string):ProductMixRecipe=>({itemName,ignored:false,components:[],recipeId:null})
 
 export default function ProductMixForm({onUploaded}:{onUploaded:(report:SalesReport)=>void}){
- const [file,setFile]=useState<File>(),[preview,setPreview]=useState<ProductMixPreview>(),[products,setProducts]=useState<Product[]>([]),[menuRecipes,setMenuRecipes]=useState<MenuRecipe[]>([])
+ const [file,setFile]=useState<File>(),[preview,setPreview]=useState<ProductMixPreview>(),[products,setProducts]=useState<ProductSummary[]>([]),[menuRecipes,setMenuRecipes]=useState<MenuRecipe[]>([])
  const [recipes,setRecipes]=useState<Record<string,ProductMixRecipe>>({}),[period,setPeriod]=useState<'DAILY'|'WEEKLY'|'MONTHLY'>('MONTHLY')
  const [startDate,setStartDate]=useState(businessToday),[search,setSearch]=useState(''),[onlyUnresolved,setOnlyUnresolved]=useState(true)
  const [busy,setBusy]=useState(false),[error,setError]=useState('')
@@ -16,7 +16,7 @@ export default function ProductMixForm({onUploaded}:{onUploaded:(report:SalesRep
  async function choose(next?:File){setFile(next);setPreview(undefined);setRecipes({});setError('');if(!next)return
   if(!next.name.toLowerCase().endsWith('.zip')||next.size>2*1024*1024){setError('Selecciona un ZIP ProductMix de hasta 2 MB.');return}
   const match=next.name.match(/_(\d{4}-\d{2}-\d{2})_\d{4}-\d{2}-\d{2}\.zip$/i);if(match)setStartDate(match[1])
-  setBusy(true);try{const body=new FormData();body.append('file',next);const [result,catalog,savedRecipes]=await Promise.all([api.previewProductMix(body),api.products(),api.recipes()]);setPreview(result);setProducts(catalog.filter(p=>p.active));setMenuRecipes(savedRecipes);setRecipes(Object.fromEntries(result.items.map(item=>[item.itemName,item.recipe||empty(item.itemName)])))}
+  setBusy(true);try{const body=new FormData();body.append('file',next);const [result,catalog,savedRecipes]=await Promise.all([api.previewProductMix(body),api.productSummaries(),api.recipes()]);setPreview(result);setProducts(catalog.filter(p=>p.active));setMenuRecipes(savedRecipes);setRecipes(Object.fromEntries(result.items.map(item=>[item.itemName,item.recipe||empty(item.itemName)])))}
   catch(e){setError(e instanceof Error?e.message:'No se pudo leer el ZIP.')}finally{setBusy(false)}
  }
  const unresolved=preview?.items.filter(item=>!valid(recipes[item.itemName]||empty(item.itemName))).length||0

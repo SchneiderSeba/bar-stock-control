@@ -152,10 +152,8 @@ class TipPayoutIntegrationTests {
     }
 
     private JsonNode readPeriod(long id) throws Exception {
-        JsonNode body = json.readTree(mvc.perform(get("/api/tips/periods")).andExpect(status().isOk())
+        return json.readTree(mvc.perform(get("/api/tips/periods/" + id)).andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString());
-        for (JsonNode candidate : body) if (candidate.get("id").asLong() == id) return candidate;
-        throw new AssertionError("Missing period " + id);
     }
 
     private long seedCashRegressionPeriod(String day) throws Exception {

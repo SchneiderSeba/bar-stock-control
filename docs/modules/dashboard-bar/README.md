@@ -7,8 +7,10 @@
 ```mermaid
 flowchart LR
   A[(products)] --> D[DashboardQuery.read]
-  B[(supplier_invoices)] --> D
-  C[(sales_reports APPLIED)] --> D
+  B[(supplier_invoices)] --> B1[SQL: total histórico y sumas por fecha]
+  B1 --> D
+  C[(sales_reports APPLIED)] --> C1[SQL: reportes solapados, sin CSV]
+  C1 --> D
   D --> E[GET /api/dashboard: métricas y comparaciones]
   E --> F[App.reload]
   F --> G[Dashboard: tarjetas y gráficos]
@@ -27,3 +29,18 @@ Los indicadores y las comparaciones de ventas y compras se calculan con ejemplos
 En las comparaciones de ventas, la interfaz muestra los reportes excluidos
 por separado para ambos períodos y no presenta el cambio porcentual como
 completo si falta alguno. La vista de compras no se ve afectada.
+
+
+## Lecturas de la comparación
+
+`GET /api/dashboard` lee, en una misma instantánea de base de datos, solo
+el identificador, fechas y JSON de líneas de reportes aplicados que solapan
+las ventanas de día, semana o mes (actuales o anteriores). Cada JSON se
+interpreta una sola vez; ni el CSV original ni otras columnas de carga
+entran en la comparación. Las compras provienen de dos agregaciones SQL:
+una suma histórica independiente y sumas por día del intervalo; no se
+cargan entidades de facturas ni sus líneas. El contrato de la API y las
+reglas de prorrateo, estados de factura y advertencia de métricas parciales
+no cambian.
+
+Los gráficos y totales de stock usan la proyección escalar del catálogo de `InventoryReadRepository`. No se hidratan fotos ni códigos por proveedor para valorar el stock o mostrar el dashboard.

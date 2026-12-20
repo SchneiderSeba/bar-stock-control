@@ -2,6 +2,7 @@ import ProductLink from './ProductLink'
 import InvoiceLineEditor, { type InvoiceLine } from './InvoiceLineEditor'
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   type ChangeEvent,
@@ -9,7 +10,7 @@ import {
 } from 'react'
 import { NavLink } from 'react-router-dom'
 import type { OCR, ProgressInfo } from 'runonweb/ocr'
-import { api } from './api'
+import { api, inventoryRead } from './api'
 import { purchaseUnit } from './inventory'
 import { businessToday, euro } from './businessCalendar'
 import {
@@ -18,7 +19,8 @@ import {
   type InvoiceOcrCatalogItem,
   type InvoiceOcrDraft
 } from './invoiceOcr'
-import type { Invoice, Product, Supplier } from './types'
+import {PageButtons,useInvoicePage} from './InventoryPaging'
+import type { InvoiceHeader, InvoiceLineSummary, InvoiceProduct, Supplier } from './types'
 
 const emptyLine = (key: number): InvoiceLine => ({
   key,
@@ -38,17 +40,14 @@ const emptyLine = (key: number): InvoiceLine => ({
 })
 
 export default function Invoices({
-  invoices,
-  products,
   suppliers,
   reload
 }: {
-  invoices: Invoice[]
-  products: Product[]
   suppliers: Supplier[]
   reload: () => Promise<void>
 }) {
   const [open, setOpen] = useState(false)
+  const list=useInvoicePage(), invoices=list.result?.items??[]
   return (
     <>
       <div className="toolbar">
@@ -73,33 +72,19 @@ export default function Invoices({
             </tr>
           </thead>
           <tbody>
+            {list.error&&<tr><td colSpan={6} className="error" role="alert">{list.error} <button className="secondary" onClick={list.refresh}>Reintentar</button></td></tr>}
+            {list.loading&&<tr><td colSpan={6} role="status">Cargando facturas…</td></tr>}
             {invoices.map((i) => (
               <tr key={i.id}>
                 <td>{i.invoiceNumber}</td>
-                <td>{i.supplier.name}</td>
+                <td>{i.supplierName}</td>
                 <td>{i.invoiceDate}</td>
-                <td>
-                  <details>
-                    <summary>{i.items.length} líneas</summary>
-                    {i.items.map((item) => (
-                      <p key={item.id}>
-                        {item.supplierSku || item.product.sku} ·{' '}
-                        <ProductLink
-                          id={item.product.id}
-                          name={item.product.name}
-                        />
-                        <br />
-                        {item.quantity} {purchaseUnit(item.product)} ×{' '}
-                        {euro.format(item.unitCost)}
-                      </p>
-                    ))}
-                  </details>
-                </td>
+                <td><InvoiceDetails invoice={i}/></td>
                 <td>{i.status}</td>
                 <td>{euro.format(i.total)}</td>
               </tr>
             ))}
-            {!invoices.length && (
+            {!invoices.length && !list.error && !list.loading && (
               <tr>
                 <td colSpan={6} className="empty">
                   Sin facturas. Crea los ítems en Productos y registra la
@@ -110,13 +95,15 @@ export default function Invoices({
           </tbody>
         </table>
       </div>
+      <PageButtons page={list.page} loading={list.loading} hasNext={list.result?.hasNext??false} onPage={list.setPage}/>
       {open && (
         <InvoiceForm
-          products={products}
           suppliers={suppliers}
           onClose={() => setOpen(false)}
           onDone={async () => {
             setOpen(false)
+            list.setPage(0)
+            list.refresh()
             await reload()
           }}
         />
@@ -125,13 +112,35 @@ export default function Invoices({
   )
 }
 
+function InvoiceDetails({invoice}:{invoice:InvoiceHeader}){
+ const [open,setOpen]=useState(false),[lines,setLines]=useState<InvoiceLineSummary[]>(),[error,setError]=useState(''),[revision,retry]=useState(0)
+ useEffect(()=>{
+  if(!open||lines!==undefined||invoice.lineCount===0)return
+  const request=new AbortController()
+  setError('')
+  inventoryRead.invoiceLines(invoice.id,request.signal).then(result=>{
+   if(!request.signal.aborted)setLines(result)
+  }).catch((cause:unknown)=>{
+   if(!request.signal.aborted)setError(cause instanceof Error?cause.message:'No se pudieron cargar las líneas.')
+  })
+  return ()=>request.abort()
+ },[open,lines,invoice.id,invoice.lineCount,revision])
+ return <details onToggle={event=>setOpen(event.currentTarget.open)}>
+  <summary>{invoice.lineCount} {invoice.lineCount===1?'línea':'líneas'}</summary>
+  {open&&invoice.lineCount>0&&(<>
+   {error?<p className="error" role="alert">{error} <button className="secondary" onClick={()=>retry(value=>value+1)}>Reintentar</button></p>:lines===undefined?<p role="status">Cargando líneas…</p>:lines.map(item=><p key={item.id}>
+    {item.supplierSku||item.internalSku} · <ProductLink id={item.productId} name={item.name}/><br/>
+    {item.quantity} {purchaseUnit(item)} × {euro.format(item.unitCost)}
+   </p>)}
+  </>)}
+ </details>
+}
+
 function InvoiceForm({
-  products,
   suppliers,
   onClose,
   onDone
 }: {
-  products: Product[]
   suppliers: Supplier[]
   onClose: () => void
   onDone: () => Promise<void>
@@ -155,11 +164,28 @@ function InvoiceForm({
     [detectedTotal, setDetectedTotal] = useState(''),
     [unmatchedRows, setUnmatchedRows] = useState<string[]>([])
   const ocrRef = useRef<OCR | null>(null)
-  const available = products.flatMap((product) =>
-    product.supplierSkus
-      .filter((entry) => entry.supplier.id === Number(supplierId))
-      .map((entry) => ({ product, sku: entry.sku }))
-  )
+  const [supplierCatalog,setSupplierCatalog]=useState<{supplierId:string; available:{product:InvoiceProduct;sku:string}[]}>()
+  const [catalogError,setCatalogError]=useState<{supplierId:string;message:string}>()
+  const [catalogRevision,refreshCatalog]=useState(0)
+  const catalogErrorMessage=catalogError?.supplierId===supplierId?catalogError?.message:undefined
+  const catalogReady=!!supplierId&&supplierCatalog?.supplierId===supplierId
+  const catalogPending=!!supplierId&&!catalogReady&&!catalogErrorMessage
+  useEffect(()=>{
+    if(!supplierId)return
+    const request=new AbortController()
+    setCatalogError(undefined)
+    inventoryRead.invoiceProducts(Number(supplierId),request.signal).then(options=>{
+      if(!request.signal.aborted)setSupplierCatalog({supplierId,available:options.map(option=>({
+        product:{id:option.productId,sku:option.internalSku,name:option.name,unit:option.unit,kegSizeLitres:option.kegSizeLitres},
+        sku:option.supplierSku
+      }))})
+    }).catch((cause:unknown)=>{
+      if(!request.signal.aborted)setCatalogError({supplierId,message:cause instanceof Error?cause.message:'No se pudo cargar el catálogo del proveedor.'})
+    })
+    return ()=>request.abort()
+  },[supplierId,catalogRevision])
+  const available=useMemo(()=>catalogReady?supplierCatalog?.available??[]:[],[catalogReady,supplierCatalog])
+  const productsById=useMemo(()=>new Map(available.map(({product})=>[product.id,product])),[available])
   const total = lines.reduce(
     (sum, line) => sum + Number(line.quantity) * Number(line.unitCost),
     0
@@ -260,8 +286,8 @@ function InvoiceForm({
     const file = event.target.files?.[0]
     event.target.value = ''
     if (!file) return
-    if (!supplierId) {
-      setError('Selecciona el proveedor antes de fotografiar la factura.')
+    if (!catalogReady) {
+      setError('Selecciona el proveedor y espera a que cargue su catálogo.')
       return
     }
     if (!file.type.startsWith('image/')) {
@@ -307,8 +333,8 @@ function InvoiceForm({
   }
 
   function parseManualOcr() {
-    if (!supplierId) {
-      setError('Selecciona el proveedor antes de pegar texto de factura.')
+    if (!catalogReady) {
+      setError('Selecciona el proveedor y espera a que cargue su catálogo.')
       return
     }
     if (!manualOcrText.trim()) {
@@ -427,6 +453,8 @@ function InvoiceForm({
                 disabled={busy || scanning}
                 value={supplierId}
                 onChange={(e) => {
+                  setSupplierCatalog(undefined)
+                  setCatalogError(undefined)
                   setSupplierId(e.target.value)
                   setLines([emptyLine(nextKey)])
                   setNextKey((key) => key + 1)
@@ -452,6 +480,8 @@ function InvoiceForm({
                 <option value="OVERDUE">Vencida</option>
               </select>
             </label>
+            {catalogPending&&<p className="wide" role="status">Cargando productos del proveedor…</p>}
+            {catalogErrorMessage&&<p className="wide error" role="alert">{catalogErrorMessage} <button type="button" className="secondary" onClick={()=>refreshCatalog(value=>value+1)}>Reintentar catálogo</button></p>}
             <section className="wide invoice-ocr">
               <div className="invoice-ocr-head">
                 <div>
@@ -465,14 +495,14 @@ function InvoiceForm({
                   </div>
                 </div>
                 <label
-                  className={`ocr-picker ${!supplierId || scanning ? 'disabled' : ''}`}
+                  className={`ocr-picker ${!catalogReady || scanning ? 'disabled' : ''}`}
                 >
                   📷 {scanning ? 'Procesando…' : 'Tomar foto o elegir imagen'}
                   <input
                     type="file"
                     accept="image/*"
                     capture="environment"
-                    disabled={!supplierId || scanning || busy}
+                    disabled={!catalogReady || scanning || busy}
                     onChange={scanInvoice}
                   />
                 </label>
@@ -495,7 +525,7 @@ function InvoiceForm({
                 <button
                   type="button"
                   className="secondary"
-                  disabled={busy || scanning || !manualOcrText.trim()}
+                  disabled={busy || scanning || !catalogReady || !manualOcrText.trim()}
                   onClick={parseManualOcr}
                 >
                   Analizar texto
@@ -566,11 +596,9 @@ function InvoiceForm({
                   key={line.key}
                   line={line}
                   index={index}
-                  product={products.find(
-                    (item) => item.id === Number(line.productId)
-                  )}
+                  product={productsById.get(Number(line.productId))}
                   available={available}
-                  busy={busy}
+                  busy={busy || scanning || catalogPending}
                   canRemove={lines.length > 1}
                   onChange={(patch) => updateLine(line.key, patch)}
                   onRemove={() =>
@@ -622,7 +650,7 @@ function InvoiceForm({
               >
                 Cancelar
               </button>
-              <button className="primary" disabled={busy || scanning}>
+              <button className="primary" disabled={busy || scanning || catalogPending}>
                 {busy ? 'Registrando…' : 'Registrar factura e ingresar stock'}
               </button>
             </div>

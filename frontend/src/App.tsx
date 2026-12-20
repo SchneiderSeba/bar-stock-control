@@ -1,4 +1,4 @@
-import {useEffect,useState,type ReactNode} from 'react'
+import {useCallback,useEffect,useRef,useState,type ReactNode} from 'react'
 import {Navigate,Route,Routes,useLocation} from 'react-router-dom'
 import {api} from './api'
 import {AuthGate,Account,Users} from './Auth'
@@ -16,7 +16,7 @@ import GeneralShifts from './GeneralShifts'
 import GeneralEmployees from './GeneralEmployees'
 import TestData from './TestData'
 import {isTestWorkspace,switchWorkspace} from './testWorkspace'
-import type {DashboardData,Invoice,Product,Supplier,User} from './types'
+import type {User} from './types'
 import {applyTheme,oppositeTheme,readTheme,resolveTheme,THEME_STORAGE_KEY} from './theme'
 import {Navigation,ThemeToggle} from './WorkspaceChrome'
 
@@ -41,9 +41,6 @@ function Inventory({user,onLogout,themeToggle}:{user:User;onLogout:()=>void;them
  const location=useLocation()
  const sandbox=user.role==='ADMIN'&&isTestWorkspace()
  const testDataPage=location.pathname==='/test-data'
- const [products,setProducts]=useState<Product[]>([]),[suppliers,setSuppliers]=useState<Supplier[]>([]),[invoices,setInvoices]=useState<Invoice[]>([]),[dashboard,setDashboard]=useState<DashboardData>(),[error,setError]=useState(''),[loading,setLoading]=useState(true)
- const reload=async()=>{setLoading(true);setError('');try{const [p,s,i,d]=await Promise.all([api.products(),api.suppliers(),api.invoices(),api.dashboard()]);setProducts(p);setSuppliers(s);setInvoices(i);setDashboard(d)}catch(e){setError(e instanceof Error?e.message:'Unable to load data')}finally{setLoading(false)}}
- useEffect(()=>{reload()},[])
  const title=location.pathname.startsWith('/products/')?'Detalle del producto':location.pathname==='/sales-reports'?'Reportes de ventas':location.pathname==='/recipes'?'Recetas':location.pathname==='/products'?'Productos':location.pathname==='/users'?'Usuarios':location.pathname==='/stock'?'Stock control':location.pathname==='/suppliers'?'Suppliers':location.pathname==='/invoices'?'Supplier invoices':'Dashboard'
  const general=location.pathname.startsWith('/general')
  const generalTitle=location.pathname==="/general/shifts"?"Turnos y horas":location.pathname.startsWith("/general/employees")?"Empleados":location.pathname==="/general/cash-tips"?"Cash Tip Payout":"Dashboard general"
@@ -54,5 +51,68 @@ function Inventory({user,onLogout,themeToggle}:{user:User;onLogout:()=>void;them
     <div className="workspace-heading"><p>{general?'General Management':'Bar Management'}</p><h1>{testDataPage?'Datos de prueba':general?generalTitle:title}</h1></div>
     <div className="header-actions">{themeToggle}<Account user={user} onLogout={onLogout}/></div>
    </header>
-   <div className="workspace-content">{sandbox&&<div className="test-banner"><strong>Área de prueba · Datos ficticios</strong><button className="secondary" onClick={()=>switchWorkspace(false)}>Volver a datos reales</button></div>}{testDataPage?(user.role==='ADMIN'?<TestData onChange={()=>{if(sandbox)reload()}}/>:<Navigate to="/" replace/>):general?<Routes><Route path="/general" element={<GeneralDashboard/>}/><Route path="/general/shifts" element={<GeneralShifts/>}/><Route path="/general/employees" element={<GeneralEmployees/>}/><Route path="/general/employees/:id" element={<GeneralEmployees/>}/><Route path="/general/cash-tips" element={<CashTipPayout/>}/><Route path="*" element={<Navigate to="/general" replace/>}/></Routes>:<>{error&&<div className="error" role="alert">{error}</div>}{loading?<div className="loading" role="status">Actualizando el bar…</div>:!dashboard?<button className="primary" onClick={reload}>Reintentar</button>:<Routes>{user.role==='ADMIN'&&<Route path="/users" element={<Users/>}/>}<Route path="/" element={<Dashboard data={dashboard} products={products}/>}/><Route path="/products/:id" element={<ProductDetails products={products} suppliers={suppliers} invoices={invoices} reload={reload}/>}/><Route path="/products" element={<Products products={products} suppliers={suppliers} reload={reload}/>}/><Route path="/recipes" element={<Recipes products={products}/>}/><Route path="/stock" element={<Stock products={products} reload={reload}/>}/><Route path="/suppliers" element={<Suppliers suppliers={suppliers} reload={reload}/>}/><Route path="/sales-reports" element={<SalesReports reload={reload}/>}/><Route path="/invoices" element={<Invoices invoices={invoices} products={products} suppliers={suppliers} reload={reload}/>}/><Route path="*" element={<Navigate to="/" replace/>}/></Routes>}</>}</div></main></div>
+   <div className="workspace-content">
+    {sandbox&&<div className="test-banner"><strong>Área de prueba · Datos ficticios</strong><button className="secondary" onClick={()=>switchWorkspace(false)}>Volver a datos reales</button></div>}
+    {testDataPage?(user.role==='ADMIN'?<TestData/>:<Navigate to="/" replace/>):general?<GeneralRoutes/>:<BarRoutes admin={user.role==='ADMIN'}/>}
+   </div>
+  </main>
+ </div>
+}
+function GeneralRoutes(){
+ return <Routes>
+  <Route path="/general" element={<GeneralDashboard/>}/>
+  <Route path="/general/shifts" element={<GeneralShifts/>}/>
+  <Route path="/general/employees" element={<GeneralEmployees/>}/>
+  <Route path="/general/employees/:id" element={<GeneralEmployees/>}/>
+  <Route path="/general/cash-tips" element={<CashTipPayout/>}/>
+  <Route path="*" element={<Navigate to="/general" replace/>}/>
+ </Routes>
+}
+
+const loadBarDashboard=()=>Promise.all([api.dashboard(),api.productSummaries()])
+const noRefresh=async()=>{}
+
+function BarRoutes({admin}:{admin:boolean}){
+ const {pathname}=useLocation()
+ return <Routes>
+  {admin&&<Route path="/users" element={<Users/>}/>}
+  <Route path="/" element={<BarData key="dashboard" load={loadBarDashboard}>{([data,products])=><Dashboard data={data} products={products}/>}</BarData>}/>
+  <Route path="/products" element={<BarData key="products" load={api.suppliers}>{(suppliers,reload)=><Products suppliers={suppliers} reload={reload}/>}</BarData>}/>
+  <Route path="/products/:id" element={<BarData key={pathname} load={api.suppliers}>{(suppliers,reload)=><ProductDetails suppliers={suppliers} reload={reload}/>}</BarData>}/>
+  <Route path="/recipes" element={<BarData key="recipes" load={api.productSummaries}>{products=><Recipes products={products}/>}</BarData>}/>
+  <Route path="/stock" element={<Stock reload={noRefresh}/>}/>
+  <Route path="/suppliers" element={<BarData key="suppliers" load={api.suppliers}>{(suppliers,reload)=><Suppliers suppliers={suppliers} reload={reload}/>}</BarData>}/>
+  <Route path="/sales-reports" element={<SalesReports/>}/>
+  <Route path="/invoices" element={<BarData key="invoices" load={api.suppliers}>{(suppliers,reload)=><Invoices suppliers={suppliers} reload={reload}/>}</BarData>}/>
+  <Route path="*" element={<Navigate to="/" replace/>}/>
+ </Routes>
+}
+
+function BarData<T>({load,children}:{load:()=>Promise<T>;children:(data:T,reload:()=>Promise<void>)=>ReactNode}){
+ const [data,setData]=useState<T>()
+ const [error,setError]=useState('')
+ const [loading,setLoading]=useState(true)
+ const generation=useRef(0)
+ const reload=useCallback(async()=>{
+  const requestId=++generation.current
+  setLoading(true)
+  setError('')
+  try{
+   const next=await load()
+   if(requestId===generation.current)setData(next)
+  }catch(e){
+   if(requestId===generation.current)setError(e instanceof Error?e.message:'No se pudieron cargar los datos.')
+  }finally{
+   if(requestId===generation.current)setLoading(false)
+  }
+ },[load])
+ useEffect(()=>{
+  void reload()
+  return ()=>{++generation.current}
+ },[reload])
+ return <>
+  {error&&<div className="error" role="alert">{error} <button type="button" className="secondary" onClick={reload}>Reintentar</button></div>}
+  {loading&&<div className="loading" role="status">Actualizando el bar…</div>}
+  {data!==undefined&&children(data,reload)}
+ </>
 }

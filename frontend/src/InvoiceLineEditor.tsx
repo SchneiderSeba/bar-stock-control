@@ -1,6 +1,6 @@
 import ProductLink from './ProductLink'
 import { purchaseUnit } from './inventory'
-import type { Product } from './types'
+import type { InvoiceProduct } from './types'
 
 import { euro } from './businessCalendar'
 
@@ -25,8 +25,8 @@ export type InvoiceLine = {
 type Props = {
   line: InvoiceLine
   index: number
-  product: Product | undefined
-  available: { product: Product; sku: string }[]
+  product: InvoiceProduct | undefined
+  available: { product: InvoiceProduct; sku: string }[]
   busy: boolean
   canRemove: boolean
   onChange: (patch: Partial<InvoiceLine>) => void
