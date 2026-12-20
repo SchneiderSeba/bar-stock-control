@@ -26,3 +26,7 @@ El formulario carga PNG/JPEG/WebP con `POST /api/products/{id}/image`, o borra l
 ## Área de prueba
 
 El área de prueba incluye un catálogo ficticio con unidades y capacidades distintas. Las imágenes agregadas allí se guardan y sirven desde el esquema de prueba. Ver [Datos de prueba](../datos-prueba/README.md) para el flujo y la separación de datos.
+
+## Productos nuevos al recibir facturas
+
+[`ProductCatalog`](../../../src/main/java/com/barstock/service/ProductCatalog.java) comparte el armado de productos y códigos de proveedor entre la API de catálogo y la recepción. Cuando se carga un producto nuevo desde Facturas, sus datos se guardan en la misma transacción que la factura y la entrada de stock; un error posterior no deja el alta parcial. No cambia el formulario ni el contrato de la API.

@@ -2,6 +2,9 @@ package com.barstock.api;
 
 import com.barstock.model.*;
 import com.barstock.repository.*;
+import com.barstock.service.DashboardQuery;
+import com.barstock.service.InvoiceReceiving;
+import com.barstock.service.ProductCatalog;
 import jakarta.transaction.Transactional;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
@@ -16,7 +19,6 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 import java.math.BigDecimal;
 import java.time.LocalDate;
-import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Map;
 
@@ -28,12 +30,21 @@ public class ApiController {
     private final InvoiceRepository invoices;
     private final StockMovementRepository movements;
     private final ProductSupplierSkuRepository supplierSkus;
-    private final SalesReportRepository salesReports;
-    private final com.fasterxml.jackson.databind.ObjectMapper json;
+    private final ProductCatalog catalog;
+    private final InvoiceReceiving receiving;
+    private final DashboardQuery dashboardQuery;
 
-    public ApiController(ProductRepository products, SupplierRepository suppliers, InvoiceRepository invoices, StockMovementRepository movements, ProductSupplierSkuRepository supplierSkus, SalesReportRepository salesReports, com.fasterxml.jackson.databind.ObjectMapper json) {
-        this.supplierSkus=supplierSkus; this.salesReports=salesReports; this.json=json;
-        this.products = products; this.suppliers = suppliers; this.invoices = invoices; this.movements = movements;
+    public ApiController(ProductRepository products, SupplierRepository suppliers, InvoiceRepository invoices,
+                         StockMovementRepository movements, ProductSupplierSkuRepository supplierSkus,
+                         ProductCatalog catalog, InvoiceReceiving receiving, DashboardQuery dashboardQuery) {
+        this.products = products;
+        this.suppliers = suppliers;
+        this.invoices = invoices;
+        this.movements = movements;
+        this.supplierSkus = supplierSkus;
+        this.catalog = catalog;
+        this.receiving = receiving;
+        this.dashboardQuery = dashboardQuery;
     }
 
     @GetMapping("/health") public Map<String, String> health() { return Map.of("status", "ok"); }
@@ -45,7 +56,7 @@ public class ApiController {
     }
     public record MovementView(Long id,StockMovement.Type movementType,BigDecimal quantityChange,String referenceType,Long referenceId,String reason,java.time.Instant createdAt) {}
     @PostMapping("/products") @ResponseStatus(HttpStatus.CREATED)
-    @Transactional public Product createProduct(@Valid @RequestBody ProductInput input) { return products.save(toProduct(new Product(), input)); }
+    @Transactional public Product createProduct(@Valid @RequestBody ProductInput input) { return products.save(catalog.configure(new Product(), input)); }
     @PostMapping("/products/bulk") @ResponseStatus(HttpStatus.CREATED)
     @Transactional public List<Product> createProductsBulk(@Valid @RequestBody BulkProductInput input) {
         suppliers.findById(input.supplierId()).orElseThrow(() -> notFound("Supplier"));
@@ -62,12 +73,12 @@ public class ApiController {
             normalized.add(new ProductInput(sku,line.name().trim(),line.category().trim(),line.unit().trim(),line.minimumStock(),line.sellingPrice(),
                 null,true,line.kegSizeLitres(),List.of(new SupplierSkuInput(input.supplierId(),supplierSku)),line.volumeMl()));
         }
-        List<Product> created=normalized.stream().map(line->products.save(toProduct(new Product(),line))).toList();
+        List<Product> created=normalized.stream().map(line->products.save(catalog.configure(new Product(),line))).toList();
         products.flush();
         return created;
     }
     @PutMapping("/products/{id}") @Transactional public Product updateProduct(@PathVariable Long id, @Valid @RequestBody ProductInput input) {
-        return products.save(toProduct(product(id), input));
+        return products.save(catalog.configure(product(id), input));
     }
     @GetMapping("/products/{id}/image") public ResponseEntity<byte[]> image(@PathVariable Long id) {
         Product p = product(id);
@@ -122,143 +133,17 @@ public class ApiController {
         result.forEach(invoice -> invoice.getItems().forEach(item -> item.getProduct().getSupplierSkus().size()));
         return result;
     }
-    @PostMapping("/invoices") @ResponseStatus(HttpStatus.CREATED) @Transactional
+    @PostMapping("/invoices") @ResponseStatus(HttpStatus.CREATED)
     public SupplierInvoice createInvoice(@Valid @RequestBody InvoiceInput input) {
-        if (invoices.existsBySupplierIdAndInvoiceNumber(input.supplierId(), input.invoiceNumber().trim()))
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Ya existe una factura con ese número para el proveedor");
-        SupplierInvoice invoice = new SupplierInvoice();
-        invoice.setInvoiceNumber(input.invoiceNumber().trim());
-        invoice.setInvoiceDate(input.invoiceDate() == null ? LocalDate.now() : input.invoiceDate());
-        Supplier invoiceSupplier=suppliers.findById(input.supplierId()).orElseThrow(() -> notFound("Supplier"));
-        invoice.setSupplier(invoiceSupplier);
-        invoice.setStatus(input.status() == null ? SupplierInvoice.Status.PENDING : input.status());
-        invoice.setNotes(input.notes());
-        BigDecimal total = BigDecimal.ZERO;
-        for (InvoiceLineInput line : input.items()) {
-            if((line.productId()==null)==(line.newProduct()==null))
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Cada línea debe seleccionar un producto o completar uno nuevo");
-            Product product;
-            if(line.newProduct()!=null) {
-                NewInvoiceProductInput draft=line.newProduct();
-                String internalSku=draft.sku().trim(),code=draft.supplierSku().trim();
-                if(products.existsBySku(internalSku))
-                    throw new ResponseStatusException(HttpStatus.CONFLICT,"El SKU interno ya existe: "+internalSku);
-                if(supplierSkus.existsBySupplierIdAndSkuAndProductIdNot(input.supplierId(),code,-1L))
-                    throw new ResponseStatusException(HttpStatus.CONFLICT,"El SKU del proveedor ya pertenece a otro producto: "+code);
-                ProductInput productInput=new ProductInput(internalSku,draft.name(),draft.category(),draft.unit(),draft.minimumStock(),draft.sellingPrice(),null,true,draft.kegSizeLitres(),List.of(new SupplierSkuInput(input.supplierId(),code)),draft.volumeMl());
-                product=products.save(toProduct(new Product(),productInput));
-            } else product = product(line.productId());
-            String supplierSku=line.supplierSku();
-            if(line.newProduct()!=null)supplierSku=line.newProduct().supplierSku();
-            if(supplierSku != null) {
-                supplierSku=supplierSku.trim();
-                String code=supplierSku;
-                if(product.getSupplierSkus().stream().noneMatch(entry -> entry.getSupplier().getId().equals(input.supplierId()) && entry.getSku().equals(code)))
-                    throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"El SKU no está asignado a este producto y proveedor");
-            } else {
-                supplierSku=product.getSupplierSkus().stream().filter(entry -> entry.getSupplier().getId().equals(input.supplierId()))
-                    .map(ProductSupplierSku::getSku).findFirst().orElse(null);
-            }
-            SupplierInvoiceItem item = new SupplierInvoiceItem();
-            item.setSupplierSku(supplierSku);
-            item.setInvoice(invoice); item.setProduct(product); item.setQuantity(line.quantity()); item.setUnitCost(line.unitCost());
-            item.setLineTotal(line.quantity().multiply(line.unitCost()));
-            invoice.getItems().add(item);
-            total = total.add(item.getLineTotal());
-            BigDecimal stockReceived = "keg".equals(product.getUnit())
-                    ? line.quantity().multiply(BigDecimal.valueOf(product.getKegSizeLitres())) : line.quantity();
-            product.setStock(product.getStock().add(stockReceived));
-            product.setCostPrice(line.unitCost());
-            products.save(product);
-        }
-        invoice.setTotal(total);
-        SupplierInvoice saved = invoices.save(invoice);
-        saved.getItems().forEach(item -> {
-            StockMovement movement = new StockMovement();
-            movement.setProduct(item.getProduct()); movement.setMovementType(StockMovement.Type.PURCHASE);
-            Product purchased = item.getProduct();
-            movement.setQuantityChange("keg".equals(purchased.getUnit())
-                    ? item.getQuantity().multiply(BigDecimal.valueOf(purchased.getKegSizeLitres())) : item.getQuantity());
-            movement.setReferenceType("INVOICE"); movement.setReferenceId(saved.getId());
-            movement.setReason("Supplier invoice " + saved.getInvoiceNumber()); movements.save(movement);
-        });
-        return saved;
+        return receiving.receive(input);
     }
 
-    @GetMapping("/dashboard") public Dashboard dashboard() {
-        List<Product> all = products.findAll();
-        BigDecimal stockValue = all.stream().map(p -> p.getPricedQuantity().multiply(p.getCostPrice())).reduce(BigDecimal.ZERO, BigDecimal::add);
-        BigDecimal revenue = all.stream().map(p -> p.getPricedQuantity().multiply(p.getSellingPrice())).reduce(BigDecimal.ZERO, BigDecimal::add);
-        long low = all.stream().filter(p -> p.getStock().compareTo(p.getMinimumStock()) <= 0).count();
-        BigDecimal purchases = invoices.findAll().stream().map(SupplierInvoice::getTotal).reduce(BigDecimal.ZERO, BigDecimal::add);
-        LocalDate today=LocalDate.now(java.time.ZoneId.of("Europe/Dublin"));
-        LocalDate currentStart=today.withDayOfMonth(1),currentEnd=currentStart.plusMonths(1).minusDays(1);
-        LocalDate previousStart=currentStart.minusMonths(1),previousEnd=currentStart.minusDays(1);
-        Map<Long,BigDecimal> currentPrices=new java.util.HashMap<>();
-        all.forEach(p -> currentPrices.put(p.getId(),"keg".equals(p.getUnit())?p.getSellingPrice().divide(BigDecimal.valueOf(p.getKegSizeLitres()),java.math.MathContext.DECIMAL64):p.getSellingPrice()));
-        MonthMetrics previousMonth=period(previousStart,previousEnd,currentPrices),currentMonth=period(currentStart,currentEnd,currentPrices);
-        MonthlyComparison comparison=new MonthlyComparison(previousMonth,currentMonth);
-        LocalDate weekStart=today.with(java.time.temporal.TemporalAdjusters.previousOrSame(java.time.DayOfWeek.MONDAY));
-        Map<DashboardPeriod,PeriodComparison> comparisons=new java.util.EnumMap<>(DashboardPeriod.class);
-        comparisons.put(DashboardPeriod.DAY,new PeriodComparison(period(today.minusDays(1),today.minusDays(1),currentPrices),period(today,today,currentPrices)));
-        comparisons.put(DashboardPeriod.WEEK,new PeriodComparison(period(weekStart.minusWeeks(1),weekStart.minusDays(1),currentPrices),period(weekStart,weekStart.plusDays(6),currentPrices)));
-        comparisons.put(DashboardPeriod.MONTH,new PeriodComparison(previousMonth,currentMonth));
-        return new Dashboard(stockValue, revenue, revenue.subtract(stockValue), purchases, all.size(), low,comparison,comparisons);
-    }
-
-    private MonthMetrics period(LocalDate start,LocalDate end,Map<Long,BigDecimal> currentPrices) {
-        BigDecimal sales=BigDecimal.ZERO;int count=0;
-        for(SalesReport report:salesReports.findAllByStatus(SalesReport.Status.APPLIED)) {
-            LocalDate overlapStart=report.startDate.isAfter(start)?report.startDate:start;
-            LocalDate overlapEnd=report.endDate.isBefore(end)?report.endDate:end;
-            if(overlapStart.isAfter(overlapEnd))continue;
-            long reportDays=ChronoUnit.DAYS.between(report.startDate,report.endDate)+1;
-            long overlapDays=ChronoUnit.DAYS.between(overlapStart,overlapEnd)+1;
-            BigDecimal ratio=BigDecimal.valueOf(overlapDays).divide(BigDecimal.valueOf(reportDays),java.math.MathContext.DECIMAL64);
-            try {
-                for(com.fasterxml.jackson.databind.JsonNode line:json.readTree(report.linesJson)) {
-                    BigDecimal quantity=line.path("stockDecrease").decimalValue();
-                    com.fasterxml.jackson.databind.JsonNode snapshot=line.get("revenuePricePerStockUnit");
-                    BigDecimal price=snapshot!=null&&!snapshot.isNull()?snapshot.decimalValue():currentPrices.getOrDefault(line.path("productId").asLong(),BigDecimal.ZERO);
-                    sales=sales.add(quantity.multiply(price).multiply(ratio));
-                }
-                count++;
-            } catch(Exception ignored) { /* Invalid legacy rows are excluded instead of breaking the dashboard. */ }
-        }
-        BigDecimal purchases=invoices.findAll().stream().filter(i -> !i.getInvoiceDate().isBefore(start)&&!i.getInvoiceDate().isAfter(end))
-                .map(SupplierInvoice::getTotal).reduce(BigDecimal.ZERO,BigDecimal::add);
-        sales=sales.setScale(2,java.math.RoundingMode.HALF_UP);purchases=purchases.setScale(2,java.math.RoundingMode.HALF_UP);
-        return new MonthMetrics(start,end,sales,purchases,sales.subtract(purchases),count);
+    @GetMapping("/dashboard") public DashboardQuery.Dashboard dashboard() {
+        return dashboardQuery.read();
     }
 
     private Product product(Long id) { return products.findById(id).orElseThrow(() -> notFound("Product")); }
     private ResponseStatusException notFound(String type) { return new ResponseStatusException(HttpStatus.NOT_FOUND, type + " not found"); }
-    private Product toProduct(Product p, ProductInput i) {
-        if ("keg".equalsIgnoreCase(i.unit().trim()) && (i.kegSizeLitres() == null || !List.of(20,30,50).contains(i.kegSizeLitres())))
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Selecciona un keg de 50 L, 30 L o 20 L");
-        p.setSku(i.sku()); p.setName(i.name()); p.setCategory(i.category()); p.setUnit(i.unit());
-        if ("keg".equalsIgnoreCase(i.unit().trim())) p.setUnit("keg");
-        p.setKegSizeLitres("keg".equals(p.getUnit()) ? i.kegSizeLitres() : null);
-        p.setVolumeMl(i.volumeMl());
-        p.setMinimumStock(i.minimumStock()); p.setSellingPrice(i.sellingPrice());
-        p.setActive(i.active());
-        if(i.supplierSkus()!=null) {
-            java.util.Set<String> seen=new java.util.HashSet<>();
-            java.util.List<ProductSupplierSku> entries=new java.util.ArrayList<>();
-            for(SupplierSkuInput link:i.supplierSkus()) {
-                String code=link.sku().trim();
-                if(!seen.add(link.supplierId()+":"+code)) throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Proveedor y SKU repetidos");
-                if(supplierSkus.existsBySupplierIdAndSkuAndProductIdNot(link.supplierId(),code,p.getId()==null?-1L:p.getId()))
-                    throw new ResponseStatusException(HttpStatus.CONFLICT,"Ese SKU del proveedor ya pertenece a otro producto");
-                ProductSupplierSku entry=p.getSupplierSkus().stream().filter(old -> old.getId()!=null && old.getSupplier().getId().equals(link.supplierId()) && old.getSku().equals(code)).findFirst().orElseGet(ProductSupplierSku::new);
-                entry.setSupplier(suppliers.findById(link.supplierId()).orElseThrow(() -> notFound("Supplier"))); entry.setSku(code); entries.add(entry);
-            }
-            p.replaceSupplierSkus(entries);
-            p.setSupplier(null);
-        } else if(i.supplierId()!=null) p.setSupplier(suppliers.findById(i.supplierId()).orElseThrow(() -> notFound("Supplier")));
-        return p;
-    }
-
     public record ProductInput(@NotBlank @Size(max=50) String sku,
             @NotBlank @Size(max=140) String name, @NotBlank @Size(max=80) String category, @NotBlank @Size(max=30) String unit,
             @NotNull @DecimalMin("0") BigDecimal minimumStock,
@@ -279,9 +164,4 @@ public class ApiController {
             @NotNull @DecimalMin(value="0", inclusive=false) BigDecimal quantity,
             @NotNull @DecimalMin("0") BigDecimal unitCost, @Size(max=50) String supplierSku) {}
     public record InvoiceInput(@NotBlank String invoiceNumber, @NotNull Long supplierId, LocalDate invoiceDate, SupplierInvoice.Status status, String notes, @NotEmpty List<@Valid InvoiceLineInput> items) {}
-    public record MonthMetrics(LocalDate startDate,LocalDate endDate,BigDecimal sales,BigDecimal purchases,BigDecimal profit,int appliedReportCount) {}
-    public record MonthlyComparison(MonthMetrics previous,MonthMetrics current) {}
-    public enum DashboardPeriod { DAY,WEEK,MONTH }
-    public record PeriodComparison(MonthMetrics previous,MonthMetrics current) {}
-    public record Dashboard(BigDecimal stockValue, BigDecimal potentialRevenue, BigDecimal potentialProfit, BigDecimal purchases, long productCount, long lowStockCount,MonthlyComparison monthlyComparison,Map<DashboardPeriod,PeriodComparison> comparisons) {}
 }

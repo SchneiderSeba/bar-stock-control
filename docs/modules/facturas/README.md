@@ -28,3 +28,7 @@ La foto y las sugerencias OCR permanecen en el navegador. Nada cambia en la base
 ## Área de prueba
 
 El área de prueba incluye facturas ficticias pagadas y pendientes que ingresan stock en el mismo esquema de prueba. Ver [Datos de prueba](../datos-prueba/README.md) para el flujo y la separación de datos.
+
+## Recepción atómica
+
+`POST /api/invoices` delega en [`InvoiceReceiving`](../../../src/main/java/com/barstock/service/InvoiceReceiving.java). Una sola transacción resuelve proveedor, productos y códigos, registra factura y movimientos y actualiza stock y coste. Cada línea convierte una única cantidad a stock (litros para barriles) y reutiliza ese mismo valor para saldo y movimiento. Si falla una línea, el servidor revierte también los productos y las actualizaciones de las líneas anteriores. Si no se indica fecha, el servidor usa el calendario comercial de Dublín. El formulario y la respuesta mantienen su contrato.

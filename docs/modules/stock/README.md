@@ -23,3 +23,7 @@ El ajuste manual acepta solo cantidades negativas. El backend calcula `stock + q
 ## Área de prueba
 
 El área de prueba incluye entradas por factura, salidas por venta y un ajuste. Los cambios de stock en ese modo solo modifican el inventario ficticio. Ver [Datos de prueba](../datos-prueba/README.md) para el flujo y la separación de datos.
+
+## Entradas por factura
+
+[`InvoiceReceiving`](../../../src/main/java/com/barstock/service/InvoiceReceiving.java) normaliza una sola cantidad por línea, en litros para barriles, y la aplica como entrada idéntica en `products.stock` y `stock_movements.quantity_change`. El guardado de facturas es atómico. La vista consulta el mismo endpoint de movimientos y no suma una conversión por separado.
