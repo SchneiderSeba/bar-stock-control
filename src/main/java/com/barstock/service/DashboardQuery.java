@@ -96,19 +96,25 @@ public class DashboardQuery {
 
     private BigDecimal subtotal(String lines) throws JsonProcessingException {
         JsonNode rows = reportLines.readTree(lines);
-        if (!rows.isArray() || rows.isEmpty()) {
-            throw new IllegalArgumentException("Expected a non-empty array of consumption lines");
+        if (!rows.isArray()) {
+            throw new IllegalArgumentException("Expected an array of consumption lines");
         }
         BigDecimal sum = BigDecimal.ZERO;
         for (JsonNode line : rows) {
             JsonNode quantity = line.path("stockDecrease");
+            if (!quantity.isNumber() || quantity.decimalValue().signum() < 0) {
+                throw new IllegalArgumentException("Every line needs a nonnegative quantity");
+            }
+            BigDecimal consumed = quantity.decimalValue();
+            if (consumed.signum() == 0) {
+                continue; // An explicit zero or an empty array is a valid no-movement report.
+            }
             JsonNode price = line.path("revenuePricePerStockUnit");
-            if (!quantity.isNumber() || quantity.decimalValue().signum() <= 0
-                    || !price.isNumber() || price.decimalValue().signum() < 0) {
-                throw new IllegalArgumentException("Every line needs a positive quantity and a nonnegative captured price");
+            if (!price.isNumber() || price.decimalValue().signum() < 0) {
+                throw new IllegalArgumentException("Positive consumption needs a nonnegative captured price");
             }
             // Legacy rows without captured prices are excluded, never valued with today's prices or zero.
-            sum = sum.add(quantity.decimalValue().multiply(price.decimalValue()));
+            sum = sum.add(consumed.multiply(price.decimalValue()));
         }
         return sum;
     }

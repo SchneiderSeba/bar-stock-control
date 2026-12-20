@@ -3,7 +3,7 @@
 ## Código
 
 - Frontend `/invoices`: [`Invoices.tsx`](../../../frontend/src/Invoices.tsx) construye y revisa la factura; [`invoiceOcr.ts`](../../../frontend/src/invoiceOcr.ts) interpreta el OCR ejecutado en el navegador; [`api.ts`](../../../frontend/src/api.ts) envía los datos confirmados.
-- Backend: [`ApiController.java`](../../../src/main/java/com/barstock/api/ApiController.java), `GET/POST /api/invoices` y lógica de creación transaccional.
+- Backend: [`ApiController.java`](../../../src/main/java/com/barstock/api/ApiController.java), `GET/POST /api/invoices`; [`InvoiceReceiving`](../../../src/main/java/com/barstock/service/InvoiceReceiving.java) realiza la recepción transaccional.
 - Datos: [`SupplierInvoice.java`](../../../src/main/java/com/barstock/model/SupplierInvoice.java), [`SupplierInvoiceItem.java`](../../../src/main/java/com/barstock/model/SupplierInvoiceItem.java), [`Product.java`](../../../src/main/java/com/barstock/model/Product.java) y [`StockMovement.java`](../../../src/main/java/com/barstock/model/StockMovement.java).
 
 ## Flujo
@@ -14,7 +14,7 @@ flowchart LR
   B --> C[Formulario: revisar o completar líneas]
   X[Entrada manual] --> C
   C --> D[POST /api/invoices]
-  D --> E[Validar proveedor, número y SKU]
+  D --> E[InvoiceReceiving: valida proveedor, número y SKU; normaliza cantidades]
   E --> F[(supplier_invoices + items)]
   E --> G[(products: nuevo item si corresponde; stock y costo)]
   E --> H[(stock_movements: PURCHASE)]

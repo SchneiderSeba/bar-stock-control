@@ -11,7 +11,7 @@
 ```mermaid
 flowchart LR
   A[Products: formulario] --> B[api.createProduct / updateProduct]
-  B --> C[ApiController: valida SKU, formato y proveedores]
+  B --> C[ApiController y ProductCatalog: validan formato y proveedores]
   C --> D[(products)]
   C --> E[(product_supplier_skus)]
   D --> F[GET products / App.reload]

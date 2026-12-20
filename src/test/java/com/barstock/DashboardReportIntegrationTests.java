@@ -40,6 +40,10 @@ class DashboardReportIntegrationTests {
                     [{"productId":1,"stockDecrease":2.5,"revenuePricePerStockUnit":4},
                      {"productId":2,"stockDecrease":1,"revenuePricePerStockUnit":0}]
                     """));
+            inserted.add(saveReport(today, today, "[]"));
+            inserted.add(saveReport(today, today, """
+                    [{"productId":1,"stockDecrease":0}]
+                    """));
             // Valid prefix must not leak into totals when a later row has no historical price.
             inserted.add(saveReport(today, today, """
                     [{"productId":1,"stockDecrease":1,"revenuePricePerStockUnit":100},
@@ -53,7 +57,7 @@ class DashboardReportIntegrationTests {
 
             JsonNode after = dashboardDay();
             assertEquals(0, after.path("sales").decimalValue().compareTo(before.path("sales").decimalValue().add(new BigDecimal("5.00"))));
-            assertEquals(before.path("appliedReportCount").asInt() + 1, after.path("appliedReportCount").asInt());
+            assertEquals(before.path("appliedReportCount").asInt() + 3, after.path("appliedReportCount").asInt());
             assertEquals(before.path("excludedSalesReportCount").asInt() + 3, after.path("excludedSalesReportCount").asInt());
         } finally {
             reports.deleteAllById(inserted);
