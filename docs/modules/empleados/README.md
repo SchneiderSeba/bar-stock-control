@@ -24,7 +24,7 @@ flowchart LR
 
 El listado enlaza a cada ficha. La ficha muestra todos los campos guardados, permite editarlos y consulta `GET /api/general/shifts` para mostrar los turnos de los últimos 90 días del empleado. La creación se realiza solo aquí. Turnos y horas y Cash Tip Payout enlazan a esta sección, sin formularios duplicados.
 
-El backend valida campos y conserva el ID al editar. Si el empleado aparece en un reparto confirmado, impide cambiar su nombre o equipo de propinas; los otros campos siguen editables. El equipo de propinas y el sector laboral son conceptos independientes. Desactivar un empleado lo conserva en fichas y registros históricos, pero impide asignarle turnos nuevos. El costo de turnos y dashboard usa la tarifa **actual**, sin historial de tarifas.
+[`EmployeeService`](../../../src/main/java/com/barstock/tips/EmployeeService.java) concentra la validación compartida de las dos interfaces. El contrato de propinas `PUT /api/tips/employees/{id}` solo edita nombre, equipo y estado activo: no modifica sector, teléfono, tarifa ni otros campos de la ficha. `PUT /api/general/employees/{id}` mantiene su contrato de ficha completa. Cuando cambia el nombre o equipo, el servicio consulta en la base si el empleado tiene horas vinculadas a un período confirmado o pagado, sin recorrer todos los períodos. Si el empleado aparece en un reparto confirmado, impide cambiar su nombre o equipo de propinas; los otros campos siguen editables. El equipo de propinas y el sector laboral son conceptos independientes. Desactivar un empleado lo conserva en fichas y registros históricos, pero impide asignarle turnos nuevos. El costo de turnos y dashboard usa la tarifa **actual**, sin historial de tarifas.
 
 ## Área de prueba
 

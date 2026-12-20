@@ -5,7 +5,8 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 
 @Entity
-@Table(uniqueConstraints = @UniqueConstraint(columnNames = {"period_id", "employee_id", "tip_date"}))
+@Table(uniqueConstraints = @UniqueConstraint(columnNames = {"period_id", "employee_id", "tip_date"}),
+        indexes = @Index(name = "tip_hours_employee_period_idx", columnList = "employee_id, period_id"))
 public class TipHours {
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) private Long id;
     @ManyToOne(optional = false) private TipPeriod period;
