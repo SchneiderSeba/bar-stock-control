@@ -28,3 +28,9 @@ La vista presenta el equipo y los resúmenes de cada semana como tarjetas con bo
 ## Área de prueba
 
 El área de prueba incluye un período con efectivo ficticio y horas importadas de los turnos de prueba. Confirmar o marcar pagado allí no afecta ningún registro real. Ver [Datos de prueba](../datos-prueba/README.md) para el flujo y la separación de datos.
+
+La tabla de horas se monta en
+[`CashTipHoursTable.tsx`](../../../frontend/src/CashTipHoursTable.tsx) con un
+índice por empleado y fecha. Los totales se muestran en
+[`CashTipWeeklySummary.tsx`](../../../frontend/src/CashTipWeeklySummary.tsx);
+la pantalla conserva las peticiones y el flujo de confirmación.

@@ -83,6 +83,19 @@ Mantendría el monolito y separaría por casos de uso dentro del mismo proyecto.
 
 **Simplificación adicional.** [ApiController:218–228](../src/main/java/com/barstock/api/ApiController.java#L218) omite excepciones al interpretar reportes antiguos. Una cifra parcial puede parecer completa. Calcular el subtotal por reporte antes de acumularlo, registrar su identificador si falla y mostrar cuántos reportes quedaron fuera. Aplicar una política explícita para los registros antiguos sin precio capturado.
 
+### Estado del apartado 4
+
+- ✅ **Propinas:** cálculo semanal puro y cierre transaccional con desglose versionado. Los repartos antiguos sin desglose se indican como reconstruidos.
+- ✅ **Empleados:** un servicio protege nombre/equipo de repartos cerrados, conservando el contrato reducido de Propinas y los datos de la ficha.
+- ✅ **Facturas y dashboard:** recepción transaccional, una cantidad de stock por línea y consulta del dashboard separada.
+- ✅ **Ventas y recetas:** lectores separados, consumo y precio capturado comunes, y aplicación independiente de la vista previa.
+- ✅ **Turnos:** se diferencia un guardado rechazado de una recarga fallida; tras un guardado confirmado, solo se reintenta la lectura.
+- ✅ **Interfaz:** formateo separado; tabla de horas indexada, resumen semanal y editor de líneas de factura como componentes independientes.
+- ✅ **Calendario y coste:** calendario comercial de Dublín por capa, reloj inyectable y objetivos de 0 h diferenciados de objetivos ausentes.
+- ✅ **Reportes históricos:** se descarta el subtotal completo si hay datos inválidos o falta el precio histórico; el dashboard muestra los reportes excluidos.
+
+Los demás apartados contienen propuestas y pruebas de aceptación independientes.
+
 ## 5. Base de datos e infraestructura
 
 ### Modelo de datos
