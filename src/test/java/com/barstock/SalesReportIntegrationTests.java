@@ -9,6 +9,10 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.http.MediaType;
 import com.barstock.repository.StockMovementRepository;
+import com.barstock.repository.ProductRepository;
+import com.barstock.repository.SalesReportRepository;
+import com.barstock.model.StockMovement;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.io.ByteArrayOutputStream;
 import java.util.zip.ZipEntry;
@@ -23,6 +27,8 @@ class SalesReportIntegrationTests {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
     @Autowired StockMovementRepository movements;
+    @Autowired ProductRepository products;
+    @Autowired SalesReportRepository reports;
     private long supplier() throws Exception {return json.readTree(mvc.perform(get("/api/suppliers")).andReturn().getResponse().getContentAsString()).get(0).get("id").asLong();}
     private long product(String sku,String unit,Integer ml) throws Exception {
         String body="""
@@ -110,11 +116,15 @@ class SalesReportIntegrationTests {
             """.formatted(keg))).andExpect(status().isBadRequest());
         String csv="SKU,nombre del ítem,cantidad vendida,mililitros vendidos\nMENU-HOUSE,House Cocktail,2,0\nRECIPE-KEG,Beer direct,1,1000\n";
         MockMultipartFile file=new MockMultipartFile("file","cocktails.csv","text/csv",csv.getBytes(StandardCharsets.UTF_8));
+        long reportsBeforePreview = reports.count();
+        long movementsBeforePreview = movements.count();
         JsonNode preview=json.readTree(mvc.perform(multipart("/api/sales-reports/csv/preview").file(file).with(csrf()))
             .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         assertFalse(preview.get("items").get(0).get("matchesProduct").asBoolean());
         assertTrue(preview.get("items").get(0).get("recipeId").isNull());
         assertTrue(preview.get("items").get(1).get("matchesProduct").asBoolean());
+        assertEquals(reportsBeforePreview, reports.count());
+        assertEquals(movementsBeforePreview, movements.count());
         String links="[{\"sku\":\"MENU-HOUSE\",\"recipeId\":"+recipeId+"},{\"sku\":\"RECIPE-KEG\",\"recipeId\":null}]";
         JsonNode report=json.readTree(mvc.perform(multipart("/api/sales-reports").file(file)
             .param("period","DAILY").param("startDate","2033-02-01").param("recipeLinks",links).with(csrf()))
@@ -123,11 +133,25 @@ class SalesReportIntegrationTests {
         assertEquals("CSV_RECIPE",report.get("format").asText());
         assertEquals(2,report.get("lines").get(0).get("stockDecrease").asDouble());
         assertEquals(0.1,report.get("lines").get(1).get("stockDecrease").asDouble(),0.000001);
+        assertEquals(2, report.get("lines").size()); // The directly sold keg and recipe keg form one entry.
+        assertEquals(keg, report.get("lines").get(0).get("productId").asLong());
+        assertEquals(300, stock(keg));
+        double snapshot = report.get("lines").get(0).get("revenuePricePerStockUnit").asDouble();
+        assertEquals(100.0 / 30, snapshot, 0.0000001);
+        var repriced = products.findById(keg).orElseThrow();
+        repriced.setSellingPrice(new BigDecimal("180"));
+        products.save(repriced);
         JsonNode repeated=json.readTree(mvc.perform(multipart("/api/sales-reports/csv/preview").file(file).with(csrf()))
             .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         assertEquals(recipeId,repeated.get("items").get(0).get("recipeId").asLong());
-        mvc.perform(post("/api/sales-reports/"+report.get("id").asLong()+"/apply").with(csrf())).andExpect(status().isOk());
+        JsonNode applied = json.readTree(mvc.perform(post("/api/sales-reports/"+report.get("id").asLong()+"/apply").with(csrf()))
+            .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertEquals(snapshot, applied.get("lines").get(0).get("revenuePricePerStockUnit").asDouble());
         assertEquals(298,stock(keg),0.000001);assertEquals(9.9,stock(bottle),0.000001);
+        var sales = movements.findAllByProductIdOrderByCreatedAtDescIdDesc(keg).stream()
+            .filter(m -> m.getMovementType() == StockMovement.Type.SALE).toList();
+        assertEquals(1, sales.size());
+        assertEquals(0, new BigDecimal("-2").compareTo(sales.get(0).getQuantityChange()));
     }
     @Test void productMixCanUseSavedMenuRecipe() throws Exception {
         long keg=product("MIX-RECIPE-KEG","keg",null),bottle=product("MIX-RECIPE-BOTTLE","bottle",700);

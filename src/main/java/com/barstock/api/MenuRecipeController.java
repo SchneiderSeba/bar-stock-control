@@ -4,8 +4,8 @@ import com.barstock.model.MenuRecipe;
 import com.barstock.model.Product;
 import com.barstock.repository.MenuRecipeRepository;
 import com.barstock.repository.ProductRepository;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.barstock.service.sales.MenuIngredients;
+import com.barstock.service.sales.StockConsumption;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
@@ -17,16 +17,15 @@ import java.util.*;
 public class MenuRecipeController {
     private final MenuRecipeRepository recipes;
     private final ProductRepository products;
-    private final ObjectMapper json;
-    public MenuRecipeController(MenuRecipeRepository recipes,ProductRepository products,ObjectMapper json){this.recipes=recipes;this.products=products;this.json=json;}
+    private final MenuIngredients ingredients;
+    public MenuRecipeController(MenuRecipeRepository recipes,ProductRepository products,MenuIngredients ingredients){this.recipes=recipes;this.products=products;this.ingredients=ingredients;}
     public record Ingredient(Long productId,BigDecimal amountMl) {}
     public record Input(String name,List<Ingredient> ingredients) {}
     public record View(Long id,String name,List<Ingredient> ingredients) {}
-    public static List<Ingredient> ingredients(MenuRecipe recipe,ObjectMapper json){
-        try{return json.readValue(recipe.ingredientsJson,new TypeReference<List<Ingredient>>(){});}
-        catch(Exception e){throw new IllegalStateException("Receta guardada inválida",e);}
+    private View view(MenuRecipe recipe){
+        return new View(recipe.id,recipe.name,ingredients.read(recipe).stream()
+            .map(i -> new Ingredient(i.productId(),i.amountMl())).toList());
     }
-    private View view(MenuRecipe recipe){return new View(recipe.id,recipe.name,ingredients(recipe,json));}
     @GetMapping public List<View> list(){return recipes.findAllByOrderByNameAsc().stream().map(this::view).toList();}
     @PostMapping @ResponseStatus(HttpStatus.CREATED) @Transactional public View create(@RequestBody Input input) throws Exception {
         MenuRecipe recipe=new MenuRecipe();save(recipe,input);return view(recipes.save(recipe));
@@ -46,10 +45,10 @@ public class MenuRecipeController {
                 ||ingredient.amountMl().signum()<=0||ingredient.amountMl().scale()>3||ingredient.amountMl().precision()-ingredient.amountMl().scale()>12)throw bad("Producto o cantidad inválida en la receta");
             Product product=products.findById(ingredient.productId()).orElseThrow(()->bad("Producto inexistente en la receta"));
             if(!product.isActive())throw bad("Producto inactivo: "+product.getName());
-            if(!"keg".equals(product.getUnit())&&!"L".equalsIgnoreCase(product.getUnit())&&!"ml".equalsIgnoreCase(product.getUnit())
-                &&(product.getVolumeMl()==null||product.getVolumeMl()<=0))throw bad("Configura los ml por unidad de "+product.getName()+" en Productos");
+            StockConsumption.recipeUnitVolume(product);
         }
-        recipe.name=name;recipe.ingredientsJson=json.writeValueAsString(input.ingredients());
+        recipe.name=name;recipe.ingredientsJson=ingredients.write(input.ingredients().stream()
+            .map(i -> new MenuIngredients.Ingredient(i.productId(),i.amountMl())).toList());
     }
     private ResponseStatusException bad(String reason){return new ResponseStatusException(HttpStatus.BAD_REQUEST,reason);}
 }

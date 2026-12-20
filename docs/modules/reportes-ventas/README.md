@@ -9,18 +9,18 @@
 ```mermaid
 flowchart LR
   A[CSV o ProductMix] --> B[Preview API: parseo y propuesta]
-  B --> C[React: confirmar vínculo SKU-producto o receta]
+  B --> C[React: previsualizar y confirmar mapeo sin escribir]
   C --> D[POST /api/sales-reports o /product-mix]
   D --> E[(sales_reports: archivo, líneas y READY/REJECTED)]
   E --> F[POST /api/sales-reports/id/apply]
-  F --> G[Validar saldo y solapamiento]
+  F --> G[Servicio transaccional: validar saldo, capacidad y solapamiento]
   G --> H[(products.stock disminuye)]
   G --> I[(stock_movements: SALE)]
   G --> J[(sales_reports: APPLIED)]
   H --> K[Dashboard y Stock recargados]
 ```
 
-El CSV directo requiere SKU, cantidad vendida y mililitros vendidos. La importación puede asociar un SKU de venta con un producto o con una receta confirmada; el backend normaliza el consumo a unidades de stock (incluidos litros de keg). ProductMix tiene su propio parser y formulario de vista previa. La carga guarda el archivo, período, líneas normalizadas, errores y estado. Un reporte `REJECTED` no se aplica; uno `READY` aún no descuenta stock. `POST /{id}/apply` realiza el descuento y los movimientos en una transacción, con comprobación de stock y períodos solapados. La clave de importación impide duplicar un archivo para el mismo período. Las líneas guardan el precio utilizado para las comparaciones posteriores del dashboard; las anteriores sin captura usan el precio actual como respaldo.
+El CSV directo requiere SKU, cantidad vendida y mililitros vendidos. La importación puede asociar un SKU de venta con un producto o con una receta confirmada; el backend normaliza el consumo a unidades de stock (incluidos litros de keg). CSV directo y Product Mix tienen lectores separados. Las dos rutas de vista previa solo leen y sugieren coincidencias; no guardan reportes, vínculos ni movimientos. Al cargar, [SalesReportImport](../../../src/main/java/com/barstock/service/sales/SalesReportImport.java) transforma ventas directas y recetas en un mismo modelo de consumo. [StockConsumption](../../../src/main/java/com/barstock/service/sales/StockConsumption.java) agrupa por producto y redondea una vez a seis decimales; si un producto se vende directamente y también es ingrediente de una receta, genera una sola línea. La carga guarda el archivo, período, líneas normalizadas, errores y estado. Un reporte `REJECTED` no se aplica; uno `READY` aún no descuenta stock. `POST /{id}/apply` delega el descuento y los movimientos a [SalesReportApplication](../../../src/main/java/com/barstock/service/sales/SalesReportApplication.java) en una transacción, con comprobación de stock, unidades, capacidad de ingredientes y solapamientos. No vuelve a interpretar el archivo ni recalcula el precio si cambió el catálogo. La clave de importación impide duplicar un archivo para el mismo período. Las líneas guardan el precio utilizado para las comparaciones posteriores del dashboard; un reporte legado todavía pendiente captura el precio al aplicarse si no tenía uno. Los reportes ya aplicados sin precio histórico no se modifican y no se valorizan con el precio actual.
 
 ## Área de prueba
 
