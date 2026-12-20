@@ -13,6 +13,7 @@ import com.barstock.model.Supplier;
 import com.barstock.model.SupplierInvoice;
 import com.barstock.model.TipEmployee;
 import com.barstock.repository.UserRepository;
+import com.barstock.service.BusinessCalendar;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
@@ -24,10 +25,7 @@ import java.io.IOException;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
-import java.time.DayOfWeek;
 import java.time.LocalDate;
-import java.time.ZoneId;
-import java.time.temporal.TemporalAdjusters;
 import java.util.List;
 
 @RestController
@@ -49,10 +47,11 @@ public class DemoDataController {
     private final GeneralLaborController labor;
     private final ShiftController shifts;
     private final TipController tips;
+    private final BusinessCalendar calendar;
 
     public DemoDataController(WorkspaceDataSource workspace, JdbcTemplate db, UserRepository users, ApiController inventory,
             MenuRecipeController recipes, SalesReportController sales, GeneralLaborController labor,
-            ShiftController shifts, TipController tips) {
+            ShiftController shifts, TipController tips, BusinessCalendar calendar) {
         this.workspace = workspace;
         this.db = db;
         this.users = users;
@@ -62,6 +61,7 @@ public class DemoDataController {
         this.labor = labor;
         this.shifts = shifts;
         this.tips = tips;
+        this.calendar = calendar;
     }
 
     public record Status(boolean generated) {}
@@ -77,8 +77,8 @@ public class DemoDataController {
     public Status generate() throws Exception {
         workspace.requireDemo();
         if (status().generated()) return new Status(true);
-        var today = LocalDate.now(ZoneId.of("Europe/Dublin"));
-        var monday = today.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY));
+        var today = calendar.today();
+        var monday = calendar.weekStart(today);
 
         var brewery = supplier("Cervecería de ejemplo", "pedidos.cerveza@example.invalid");
         var drinks = supplier("Distribución de ejemplo", "pedidos.bebidas@example.invalid");
