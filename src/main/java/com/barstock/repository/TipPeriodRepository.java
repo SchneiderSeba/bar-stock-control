@@ -19,6 +19,7 @@ public interface TipPeriodRepository extends JpaRepository<TipPeriod, Long> {
     List<PeriodHeader> findHeaders();
 
     boolean existsByStartDate(LocalDate startDate);
+    boolean existsByStartDateBetween(LocalDate earliest, LocalDate latest);
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select p from TipPeriod p where p.id = :id")
     Optional<TipPeriod> findLockedById(Long id);

@@ -33,3 +33,5 @@ El generador fecha los ejemplos con el mismo
 que el backend operativo: día de Dublín y comienzo de semana el lunes.
 
 Generar o borrar ejemplos no precarga datos de otros módulos. Al volver a una pantalla, esa pantalla consulta el estado actual del área que esté activa.
+
+En PostgreSQL, la generación, la limpieza y la inicialización de la demo tienen un bloqueo exclusivo en la base. Las operaciones de negocio de prueba comparten un bloqueo de lectura; el bloqueo usa conexiones reservadas para no agotar el pool del espacio real. Con H2 se conserva la coordinación local. Con Flyway activado, la demo mantiene su propio historial de migraciones. Ver [procedimiento PostgreSQL](../../../database/postgresql/README.md).

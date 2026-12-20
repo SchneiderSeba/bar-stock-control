@@ -91,13 +91,10 @@ public class SalesReportApplication {
             Product product = deduction.product();
             BigDecimal decrease = deduction.quantity();
             product.setStock(product.getStock().subtract(decrease));
-            StockMovement movement = new StockMovement();
-            movement.setProduct(product);
-            movement.setMovementType(StockMovement.Type.SALE);
-            movement.setQuantityChange(decrease.negate());
+            StockMovement movement = StockMovement.record(product, StockMovement.Type.SALE, decrease.negate(),
+                    "Ventas " + report.startDate + " / " + report.endDate);
             movement.setReferenceType("SALES_REPORT");
             movement.setReferenceId(report.id);
-            movement.setReason("Ventas " + report.startDate + " / " + report.endDate);
             movements.save(movement);
         }
 

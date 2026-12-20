@@ -34,3 +34,7 @@ En escritorio los enlaces aparecen en la barra lateral, separados por Bar y Gene
 ## Área de prueba
 
 El acento de BarStock vuelve a lima en oscuro y a verde bosque en claro. La sección de prueba es exclusiva de administradores. Usa las mismas rutas de negocio con un esquema separado; la sesión y la gestión de la cuenta siguen en el esquema habitual. Ver [Datos de prueba](../datos-prueba/README.md) para el flujo y la separación de datos.
+
+## Migraciones PostgreSQL
+
+El modo optativo `BARSTOCK_VERSIONED_SCHEMA=true` usa Flyway y validación de Hibernate para el esquema habitual y para la demo. Antes de activarlo en Railway se debe ensayar una copia restaurada y anonimizada. Ver el [procedimiento PostgreSQL](../../../database/postgresql/README.md). En el piloto la aplicación queda con una réplica; las sesiones siguen siendo locales al proceso.

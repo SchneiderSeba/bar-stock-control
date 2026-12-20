@@ -37,6 +37,7 @@ public class ProductCatalog {
         product.setUnit(keg ? "keg" : input.unit());
         product.setKegSizeLitres(keg ? input.kegSizeLitres() : null);
         product.setVolumeMl(input.volumeMl());
+        if (product.getId() == null) product.recordStockOpening();
         product.setMinimumStock(input.minimumStock());
         product.setSellingPrice(input.sellingPrice());
         product.setActive(input.active());

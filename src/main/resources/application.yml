@@ -1,6 +1,8 @@
 spring:
   application:
     name: bar-stock
+  flyway:
+    enabled: false # Application bootstrap explicitly scopes Flyway to each workspace.
   datasource:
     url: jdbc:h2:mem:barstock;MODE=MySQL;DB_CLOSE_DELAY=-1;DATABASE_TO_LOWER=TRUE
     username: sa
@@ -16,6 +18,9 @@ spring:
     multipart:
       max-file-size: 2MB
       max-request-size: 3MB
+barstock:
+  schema:
+    versioned: ${BARSTOCK_VERSIONED_SCHEMA:false}
 server:
   forward-headers-strategy: framework
   servlet:

@@ -17,14 +17,31 @@ public final class WorkspaceDataSource extends AbstractDataSource implements Aut
     static final String SCHEMA = "barstock_demo";
     private final DataSourceProperties properties;
     private final HikariDataSource live;
+    private final boolean versioned;
+    private HikariDataSource demoCoordination;
     private HikariDataSource demo;
     private volatile boolean liveSchemaChecked;
     private final ThreadLocal<Boolean> demoRequest = new ThreadLocal<>();
     private final ReentrantReadWriteLock demoLock = new ReentrantReadWriteLock(true);
 
-    WorkspaceDataSource(DataSourceProperties properties) {
+    WorkspaceDataSource(DataSourceProperties properties, boolean versioned) {
         this.properties = properties;
+        this.versioned = versioned;
         this.live = pool();
+    }
+
+    void initialize() throws SQLException {
+        try (var conn = getConnection()) {
+            if ("PostgreSQL".equals(conn.getMetaData().getDatabaseProductName())) {
+                // Waiting for demo maintenance must not exhaust the live request pool.
+                demoCoordination = pool();
+                demoCoordination.setPoolName("barstock-demo-coordination");
+                demoCoordination.setMaximumPoolSize(4);
+                demoCoordination.setMinimumIdle(0);
+                demoCoordination.setConnectionTimeout(3500);
+            }
+        }
+        if (versioned) WorkspaceSchemaMigrations.migrate(live, "public");
     }
 
     private HikariDataSource pool() {
@@ -32,6 +49,13 @@ public final class WorkspaceDataSource extends AbstractDataSource implements Aut
     }
 
     private synchronized HikariDataSource demoPool() throws SQLException {
+        if (demo != null) return demo;
+        try (var lease = databaseDemoLock(true)) {
+            return initializeDemoPool();
+        }
+    }
+
+    private HikariDataSource initializeDemoPool() throws SQLException {
         if (demo != null) return demo;
         try (var conn = getConnection(); var check = conn.prepareStatement(
                 "SELECT schema_name FROM information_schema.schemata WHERE schema_name = ?")) {
@@ -51,12 +75,13 @@ public final class WorkspaceDataSource extends AbstractDataSource implements Aut
             try (var connection = checked(candidate.getConnection())) {
                 // Check the schema before Hibernate can issue any DDL.
             }
+            if (versioned) WorkspaceSchemaMigrations.migrate(candidate, SCHEMA);
             schemaBuilder.setPersistenceUnitName("barstock-demo-schema-initializer");
             schemaBuilder.setDataSource(candidate);
             schemaBuilder.setPackagesToScan("com.barstock.model");
             schemaBuilder.setJpaVendorAdapter(new HibernateJpaVendorAdapter());
             schemaBuilder.setJpaPropertyMap(Map.of(
-                "hibernate.hbm2ddl.auto", "update",
+                "hibernate.hbm2ddl.auto", versioned ? "validate" : "update",
                 "hibernate.hbm2ddl.halt_on_error", "true",
                 "hibernate.default_schema", SCHEMA,
                 "hibernate.implicit_naming_strategy", SpringImplicitNamingStrategy.class.getName(),
@@ -77,10 +102,38 @@ public final class WorkspaceDataSource extends AbstractDataSource implements Aut
         lock.lock();
         try {
             demoPool();
+            var lease = databaseDemoLock(exclusive);
             demoRequest.set(true);
-            return () -> { demoRequest.remove(); lock.unlock(); };
+            return () -> {
+                demoRequest.remove();
+                try { lease.close(); } finally { lock.unlock(); }
+            };
         } catch (RuntimeException | SQLException e) {
             lock.unlock();
+            throw e;
+        }
+    }
+
+    // Transaction-scoped PostgreSQL advisory lock coordinates replicas without holding a demo data
+    // transaction open. Both pools share one PostgreSQL database; the lock connection is separate.
+    private Scope databaseDemoLock(boolean exclusive) throws SQLException {
+        if (demoCoordination == null) return () -> {};
+        var connection = demoCoordination.getConnection();
+        try {
+            connection.setAutoCommit(false);
+            String function = exclusive ? "pg_advisory_xact_lock" : "pg_advisory_xact_lock_shared";
+            try (var statement = connection.prepareStatement("SELECT " + function + "(?, ?)")) {
+                statement.setInt(1, 0x4253544B); // BarStock namespace, shared across processes.
+                statement.setInt(2, 1);          // Demo workspace; never taken by live requests.
+                statement.setQueryTimeout(15);
+                statement.execute();
+            }
+            return () -> {
+                try (connection) { connection.rollback(); }
+                catch (SQLException e) { throw new IllegalStateException("Could not release the demo workspace lock", e); }
+            };
+        } catch (SQLException | RuntimeException e) {
+            try { connection.close(); } catch (SQLException close) { e.addSuppressed(close); }
             throw e;
         }
     }
@@ -121,6 +174,7 @@ public final class WorkspaceDataSource extends AbstractDataSource implements Aut
 
     @Override public synchronized void close() {
         if (demo != null) demo.close();
+        if (demoCoordination != null) demoCoordination.close();
         live.close();
     }
 

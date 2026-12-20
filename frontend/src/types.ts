@@ -1,6 +1,6 @@
 export type Supplier={id:number;name:string;contactName?:string;email?:string;phone?:string;taxId?:string}
 export type User={id:number;name:string;email:string;role:'ADMIN'|'USER'}
-export type StockMovement={id:number;movementType:'PURCHASE'|'SALE'|'ADJUSTMENT'|'WASTE';quantityChange:number;referenceType?:string;referenceId?:number;reason?:string;createdAt:string}
+export type StockMovement={id:number;movementType:'PURCHASE'|'SALE'|'ADJUSTMENT'|'WASTE';quantityChange:number;quantityUnit?:string|null;referenceType?:string;referenceId?:number;reason?:string;createdAt:string}
 export type Product={id:number;sku:string;imageVersion?:string;name:string;category:string;unit:string;kegSizeLitres?:number;volumeMl?:number;stock:number;minimumStock:number;costPrice:number;sellingPrice:number;supplier?:Supplier;supplierSkus:{supplier:Supplier;sku:string}[];active:boolean}
 export type ProductSummary=Omit<Product,'supplier'|'supplierSkus'>
 export type ProductFormat=Pick<Product,'unit'|'kegSizeLitres'>
@@ -17,6 +17,7 @@ export type DashboardPeriod='DAY'|'WEEK'|'MONTH'
 export type PeriodComparison={previous:MonthMetrics;current:MonthMetrics}
 export type DashboardData={stockValue:number;potentialRevenue:number;potentialProfit:number;purchases:number;productCount:number;lowStockCount:number;monthlyComparison:PeriodComparison;comparisons:Record<DashboardPeriod,PeriodComparison>}
 export type MenuRecipe={id:number;name:string;ingredients:{productId:number;amountMl:number}[]}
+export type StockReconciliation={status:'VERIFIED'|'MISMATCH'|'UNKNOWN';reason:'MISSING_OPENING'|'INCOMPATIBLE_UNIT'|'UNDOCUMENTED_MOVEMENT_UNIT'|null;unit:string|null;openingQuantity:number|null;movementTotal:number|null;expectedQuantity:number|null;currentQuantity:number}
 export type SalesReport={id:number;fileName:string;format:'CSV'|'CSV_RECIPE'|'PRODUCT_MIX';period:'DAILY'|'WEEKLY'|'MONTHLY';startDate:string;endDate:string;status:'READY'|'REJECTED'|'APPLIED';uploadedAt:string;appliedAt?:string;rowCount:number;productCount:number;lines:{productId:number;productName:string;sku:string;sold:number;soldMl:number;stockDecrease:number;stockUnit:string;revenuePricePerStockUnit?:number}[];errors:string[]}
 export type ProductMixRecipe={itemName:string;ignored:boolean;components:{productId:number;stockUnitsPerSale:string}[];recipeId?:number|null}
 export type ProductMixPreview={items:{itemName:string;sold:number;recipe:ProductMixRecipe|null}[]}

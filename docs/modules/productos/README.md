@@ -32,3 +32,11 @@ El área de prueba incluye un catálogo ficticio con unidades y capacidades dist
 ## Productos nuevos al recibir facturas
 
 [`ProductCatalog`](../../../src/main/java/com/barstock/service/ProductCatalog.java) comparte el armado de productos y códigos de proveedor entre la API de catálogo y la recepción. Cuando se carga un producto nuevo desde Facturas, sus datos se guardan en la misma transacción que la factura y la entrada de stock; un error posterior no deja el alta parcial. No cambia el formulario ni el contrato de la API.
+
+En las nuevas altas, el backend registra el saldo inicial conocido y su unidad. La ficha consulta `GET /api/products/{id}/reconciliation` y distingue balances conciliados, diferencias y falta de datos históricos; los productos anteriores no reciben un saldo inicial reconstruido. El coste vigente de la última recepción y el promedio ponderado de las compras son cifras separadas. Ver [Stock](../stock/README.md#conciliación-del-saldo-y-unidades-históricas).
+
+## Proveedor directo anterior a los códigos por proveedor
+
+En PostgreSQL, la [migración V3](../../../src/main/resources/db/migration/postgresql/V3__supplier_codes_and_recipe_references.sql) copia la asociación anterior `products.supplier_id + products.sku` a `product_supplier_skus` solo si el producto no tiene códigos explícitos, existe el proveedor, el código cabe sin recortes y el par proveedor + SKU no está ocupado ni duplicado en registros antiguos. Los códigos de otros artículos, las asignaciones explícitas y las facturas históricas no se modifican. Cambiar mayúsculas, recortar o elegir otro proveedor cambiaría un identificador: los casos dudosos conservan su valor tal como estaba.
+
+`products.supplier_id` y la lectura de respaldo se mantienen para datos conflictivos y clientes anteriores. No se convierte en «proveedor preferido». Usá la [auditoría de referencias](../../../database/postgresql/audit_supplier_recipe_references.sql) por esquema para identificar categorías pendientes antes de considerar retirar la columna.

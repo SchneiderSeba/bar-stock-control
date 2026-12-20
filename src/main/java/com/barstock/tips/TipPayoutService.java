@@ -14,6 +14,7 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -39,15 +40,18 @@ public class TipPayoutService {
     private final TipHoursRepository hours;
     private final ShiftEntryRepository actualShifts;
     private final ObjectMapper json;
+    private final TipPeriodCreationGuard creationGuard;
 
     public TipPayoutService(TipEmployeeRepository employees, TipPeriodRepository periods, TipDayRepository days,
-                            TipHoursRepository hours, ShiftEntryRepository actualShifts, ObjectMapper json) {
+                            TipHoursRepository hours, ShiftEntryRepository actualShifts, ObjectMapper json,
+                            TipPeriodCreationGuard creationGuard) {
         this.employees = employees;
         this.periods = periods;
         this.days = days;
         this.hours = hours;
         this.actualShifts = actualShifts;
         this.json = json;
+        this.creationGuard = creationGuard;
     }
 
     public record DayView(LocalDate day, BigDecimal cash) {}
@@ -82,11 +86,13 @@ public class TipPayoutService {
         return read(periods.findById(id).orElseThrow(() -> missing("Período")));
     }
 
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public PeriodView create(LocalDate startDate) {
         if (startDate.getDayOfWeek() != DayOfWeek.MONDAY) throw bad("El período debe comenzar un lunes");
-        if (periods.findAll().stream().anyMatch(p -> !end(p).isBefore(startDate)
-                && !startDate.plusDays(13).isBefore(p.getStartDate()))) throw bad("El período se superpone con otro");
+        creationGuard.acquire();
+        // Another 14-day period overlaps exactly when its start lies in this inclusive range.
+        if (periods.existsByStartDateBetween(startDate.minusDays(13), startDate.plusDays(13)))
+            throw bad("El período se superpone con otro");
         TipPeriod period = new TipPeriod();
         period.setStartDate(startDate);
         return read(periods.save(period));

@@ -9,9 +9,12 @@ flowchart LR
   L[Selector: GET periods/summary] --> M[(tip_period: ID, fecha, estado)]
   L --> N[GET periods/id: solo el seleccionado]
   N --> G
-  A[Empleado y período de 14 días] --> B[(tip_employees, tip_periods: DRAFT)]
-  C[Propina diaria] --> D[(tip_days)]
-  E[Horas manuales o desde shift_entries] --> F[(tip_hours)]
+  A[POST periods: inicio de quincena] --> S[Bloquear alta y comprobar solapamiento]
+  S --> B[(tip_period: DRAFT)]
+  C[Propina diaria] --> T[Bloquear período y validar DRAFT]
+  E[Horas manuales o desde shift_entries] --> T
+  T --> D[(tip_day)]
+  T --> F[(tip_hours)]
   B --> G[WeeklyTipAllocation: cálculo por semana]
   D --> G
   F --> G
@@ -39,3 +42,9 @@ La tabla de horas se monta en
 índice por empleado y fecha. Los totales se muestran en
 [`CashTipWeeklySummary.tsx`](../../../frontend/src/CashTipWeeklySummary.tsx);
 la pantalla conserva el flujo de confirmación.
+
+## Concurrencia y períodos
+
+`POST /api/tips/periods` conserva el inicio en lunes y los 14 días. Antes de buscar solapamientos, toma un bloqueo de fila de la base (`tip_period_creation_lock`, id 1) dentro de la misma transacción; luego busca los inicios en el rango inclusivo de ±13 días usando la clave de fecha. Si dos altas comparten días, una sola se registra y la otra obtiene el error de solapamiento existente. Un inicio a 14 días no se solapa. Real y prueba bloquean su propia tabla, y no se cambian períodos históricos en la migración.
+
+Las escrituras de caja, horas e importación y la confirmación toman el mismo bloqueo de fila del período antes de consultar su estado: una edición que termina primero forma parte de la confirmación; si la confirmación termina primero, la edición se rechaza y el desglose registrado queda intacto. Marcar un período como pagado sigue sin mover dinero.

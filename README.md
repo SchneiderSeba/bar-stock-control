@@ -210,7 +210,7 @@ Detén ambos procesos con `Ctrl+C`. Para ejecutar comandos adicionales utiliza o
 
 ### 1. Crear una base nueva
 
-Inicia PostgreSQL y crea una base vacía llamada `bar_stock`. Al iniciar con el perfil `postgres`, Hibernate crea o actualiza las tablas requeridas.
+Inicia PostgreSQL y crea una base vacía llamada `bar_stock`. Por defecto, al iniciar con el perfil `postgres`, Hibernate crea o actualiza las tablas requeridas. Para el modo Flyway y el ensayo de restauración, consultá el [procedimiento PostgreSQL](database/postgresql/README.md).
 
 ### 2. Configurar el backend
 
@@ -289,6 +289,7 @@ La base debe estar creada antes de iniciar. Dentro del contenedor, `localhost` a
 | Variable | Función / valor predeterminado |
 | --- | --- |
 | `SPRING_PROFILES_ACTIVE` | `postgres` para PostgreSQL; sin definir utiliza H2 |
+| `BARSTOCK_VERSIONED_SCHEMA` | Opcional; `true` activa Flyway y la validación del esquema PostgreSQL tras un ensayo de restauración. Por defecto, `false`. |
 | `DATABASE_URL` | URL JDBC de PostgreSQL, por ejemplo `jdbc:postgresql://host:5432/bar_stock` |
 | `PGUSER` | Usuario de PostgreSQL |
 | `PGPASSWORD` | Contraseña de PostgreSQL |

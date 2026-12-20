@@ -42,6 +42,31 @@ public class Product {
     public void setVolumeMl(Integer volumeMl) { this.volumeMl=volumeMl; }
     @DecimalMin("0.0") @Column(nullable = false, precision = 18, scale = 6)
     private BigDecimal stock = BigDecimal.ZERO;
+    @Column(precision = 18, scale = 6)
+    private BigDecimal stockOpeningQuantity;
+    private String stockOpeningUnit;
+    @JsonIgnore public BigDecimal getStockOpeningQuantity() { return stockOpeningQuantity; }
+    @JsonIgnore public String getStockOpeningUnit() { return stockOpeningUnit; }
+
+    /** Only call on creation with a known opening, never to infer missing historical stock. */
+    public void recordStockOpening() {
+        if (id != null || stockOpeningQuantity != null) {
+            throw new IllegalStateException("Stock opening can only be recorded on creation");
+        }
+        stockOpeningQuantity = stock;
+        stockOpeningUnit = getStockQuantityUnit();
+    }
+
+    /** Unit in which the stock and ledger quantities are stored, not the purchase unit. */
+    @JsonIgnore public String getStockQuantityUnit() { return stockQuantityUnit(unit); }
+
+    public static String stockQuantityUnit(String unit) {
+        if (unit == null || unit.isBlank()) return null;
+        String format = unit.trim();
+        return "keg".equalsIgnoreCase(format) || "l".equalsIgnoreCase(format) ? "L"
+                : "ml".equalsIgnoreCase(format) ? "ml" : format;
+    }
+
     @DecimalMin("0.0") @Column(nullable = false, precision = 12, scale = 3)
     private BigDecimal minimumStock = BigDecimal.ZERO;
     @DecimalMin("0.0") @Column(nullable = false, precision = 12, scale = 2)

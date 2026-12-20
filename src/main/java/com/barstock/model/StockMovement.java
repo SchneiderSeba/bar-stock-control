@@ -12,11 +12,23 @@ public class StockMovement {
     @ManyToOne(optional = false) private Product product;
     @Enumerated(EnumType.STRING) @Column(nullable = false) private Type movementType;
     @Column(nullable = false, precision = 18, scale = 6) private BigDecimal quantityChange;
+    private String quantityUnit;
     private String referenceType;
     private Long referenceId;
     private String reason;
     @Column(nullable = false) private Instant createdAt = Instant.now();
 
+    public static StockMovement record(Product product, Type type, BigDecimal quantity, String reason) {
+        StockMovement movement = new StockMovement();
+        movement.product = product;
+        movement.movementType = type;
+        movement.quantityChange = quantity;
+        movement.quantityUnit = product.getStockQuantityUnit();
+        movement.reason = reason;
+        return movement;
+    }
+
+    public String getQuantityUnit() { return quantityUnit; }
     public Long getId() { return id; }
     public Product getProduct() { return product; }
     public void setProduct(Product product) { this.product = product; }

@@ -1,0 +1,178 @@
+package com.barstock;
+
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.condition.EnabledIfEnvironmentVariable;
+
+import java.nio.charset.StandardCharsets;
+import java.sql.Connection;
+import java.sql.DriverManager;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.util.Objects;
+import java.util.UUID;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+/** The test's fixture schema and writes are rolled back; never run it on a live instance. */
+@EnabledIfEnvironmentVariable(named = "BARSTOCK_REFERENCE_TEST_JDBC_URL",
+        matches = "jdbc:postgresql://(127\\.0\\.0\\.1|localhost):[0-9]+/[A-Za-z0-9_-]+")
+class PostgresReferenceMigrationTests {
+    private static final String MIGRATION =
+            "/db/migration/postgresql/V3__supplier_codes_and_recipe_references.sql";
+
+    @Test
+    void safelyCopiesFallbackCodesAndFullyValidatesCleanRecipeLinks() throws Exception {
+        try (Connection db = fixture()) {
+            try {
+                execute(db, """
+                    INSERT INTO sales_recipe_links(sku, recipe_id) VALUES ('VALID', 10)
+                    """);
+                // A drifted copy might be missing the ORM's expected unique SKU constraint.
+                execute(db, "ALTER TABLE products DROP CONSTRAINT products_sku_key");
+                execute(db, """
+                    INSERT INTO products VALUES (109, 1, 'DUPLICATE'), (110, 1, 'DUPLICATE')
+                    """);
+                migrate(db);
+
+                assertEquals(1, count(db, """
+                    SELECT count(*) FROM product_supplier_skus
+                    WHERE product_id=101 AND supplier_id=1 AND sku='SAFE'
+                    """));
+                assertEquals(1, count(db, """
+                    SELECT count(*) FROM product_supplier_skus
+                    WHERE product_id=106 AND supplier_id=1 AND sku='CROSS_SUPPLIER'
+                    """));
+                assertEquals(0, count(db, """
+                    SELECT count(*) FROM product_supplier_skus WHERE product_id IN (102,104,105,107,109,110)
+                    """));
+                assertEquals(1, count(db, """
+                    SELECT count(*) FROM product_supplier_skus WHERE product_id=103 AND sku='EXPLICIT'
+                    """));
+                assertEquals(1, count(db, """
+                    SELECT count(*) FROM product_supplier_skus
+                    WHERE product_id=108 AND supplier_id=1 AND sku='COLLISION'
+                    """));
+                assertEquals(9, count(db, "SELECT count(*) FROM products WHERE supplier_id=1"));
+                assertTrue(recipeConstraintValidated(db));
+                assertBadReferenceRejected(db, "INSERT INTO sales_recipe_links(sku, recipe_id) VALUES ('NEW_BAD', 999)");
+                assertBadReferenceRejected(db, "DELETE FROM menu_recipes WHERE id=10");
+                assertEvidenceUnchanged(db);
+            } finally {
+                db.rollback();
+            }
+        }
+    }
+
+    @Test
+    void keepsHistoricOrphansButRejectsNewOrChangedInvalidReferences() throws Exception {
+        try (Connection db = fixture()) {
+            try {
+                execute(db, """
+                    INSERT INTO sales_recipe_links(sku, recipe_id) VALUES ('HISTORIC_ORPHAN', 999), ('VALID', 10)
+                    """);
+                migrate(db);
+                assertFalse(recipeConstraintValidated(db));
+                assertEquals(1, count(db, """
+                    SELECT count(*) FROM sales_recipe_links WHERE sku='HISTORIC_ORPHAN' AND recipe_id=999
+                    """));
+                assertBadReferenceRejected(db, "INSERT INTO sales_recipe_links(sku, recipe_id) VALUES ('NEW_BAD', 999)");
+                assertBadReferenceRejected(db, "UPDATE sales_recipe_links SET recipe_id=555 WHERE sku='VALID'");
+                execute(db, "INSERT INTO sales_recipe_links(sku, recipe_id) VALUES ('NEW_VALID', 10)");
+                assertEvidenceUnchanged(db);
+            } finally {
+                db.rollback();
+            }
+        }
+    }
+
+    private Connection fixture() throws SQLException {
+        var db = DriverManager.getConnection(System.getenv("BARSTOCK_REFERENCE_TEST_JDBC_URL"),
+                System.getenv().getOrDefault("BARSTOCK_REFERENCE_TEST_PGUSER", "postgres"),
+                System.getenv().getOrDefault("BARSTOCK_REFERENCE_TEST_PGPASSWORD", ""));
+        try {
+            db.setAutoCommit(false);
+            String schema = "references_" + UUID.randomUUID().toString().replace("-", "");
+            execute(db, "CREATE SCHEMA " + schema);
+            execute(db, "SET LOCAL search_path TO " + schema);
+            execute(db, """
+                CREATE TABLE suppliers (id bigint PRIMARY KEY);
+                CREATE TABLE products (id bigint PRIMARY KEY, supplier_id bigint, sku varchar(255) NOT NULL UNIQUE);
+                CREATE TABLE product_supplier_skus (
+                    id bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+                    product_id bigint NOT NULL REFERENCES products,
+                    supplier_id bigint NOT NULL REFERENCES suppliers,
+                    sku varchar(50) NOT NULL,
+                    UNIQUE (supplier_id, sku)
+                );
+                CREATE TABLE menu_recipes (id bigint PRIMARY KEY);
+                CREATE TABLE sales_recipe_links (
+                    id bigint GENERATED BY DEFAULT AS IDENTITY PRIMARY KEY,
+                    sku varchar(255) NOT NULL UNIQUE,
+                    recipe_id bigint NOT NULL
+                );
+                CREATE TABLE sales_reports (id bigint PRIMARY KEY, csv_data bytea NOT NULL, lines_json text NOT NULL);
+                INSERT INTO suppliers VALUES (1), (2);
+                INSERT INTO products VALUES
+                  (101, 1, 'SAFE'), (102, 1, 'COLLISION'), (103, 1, 'DIRECT_UNUSED'),
+                  (104, 1, repeat('X',51)), (105, 1, ' PADDED '), (106, 1, 'CROSS_SUPPLIER'),
+                  (107, 9, 'SUPPLIER_MISSING'), (108, 1, 'OTHER_INTERNAL');
+                INSERT INTO product_supplier_skus (product_id, supplier_id, sku)
+                VALUES (103, 2, 'EXPLICIT'), (108, 1, 'COLLISION'), (108, 2, 'CROSS_SUPPLIER');
+                INSERT INTO menu_recipes VALUES (10);
+                INSERT INTO sales_reports VALUES (20, decode('6373760a','hex'), '[{"stockDecrease":2}]');
+                """);
+            return db;
+        } catch (SQLException e) {
+            db.close();
+            throw e;
+        }
+    }
+
+    private void migrate(Connection db) throws Exception {
+        try (var source = Objects.requireNonNull(getClass().getResourceAsStream(MIGRATION))) {
+            execute(db, new String(source.readAllBytes(), StandardCharsets.UTF_8));
+        }
+    }
+
+    private static boolean recipeConstraintValidated(Connection db) throws SQLException {
+        try (var statement = db.createStatement(); var rows = statement.executeQuery("""
+                SELECT convalidated
+                FROM pg_constraint
+                WHERE conrelid='sales_recipe_links'::regclass
+                  AND conname='fk_sales_recipe_links_recipe'
+                """)) {
+            assertTrue(rows.next(), "foreign key not installed");
+            return rows.getBoolean(1);
+        }
+    }
+
+    private static long count(Connection db, String sql) throws SQLException {
+        try (var statement = db.createStatement(); ResultSet result = statement.executeQuery(sql)) {
+            assertTrue(result.next());
+            return result.getLong(1);
+        }
+    }
+
+    private static void assertBadReferenceRejected(Connection db, String sql) throws SQLException {
+        var savepoint = db.setSavepoint();
+        try {
+            SQLException failure = assertThrows(SQLException.class, () -> execute(db, sql));
+            assertEquals("23503", failure.getSQLState());
+        } finally {
+            db.rollback(savepoint);
+        }
+    }
+
+    private static void assertEvidenceUnchanged(Connection db) throws SQLException {
+        assertEquals(1, count(db, """
+            SELECT count(*) FROM sales_reports
+            WHERE id=20 AND encode(csv_data,'hex')='6373760a' AND lines_json='[{"stockDecrease":2}]'
+            """));
+    }
+
+    private static void execute(Connection db, String sql) throws SQLException {
+        try (var statement = db.createStatement()) {
+            statement.execute(sql);
+        }
+    }
+}

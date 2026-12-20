@@ -48,3 +48,7 @@ repite solo los GET de turnos, empleados y objetivos, sin otro PUT.
 calendario comercial de Dublín, la semana lunes–domingo y el cálculo de coste
 con el Dashboard general. Un objetivo de 0 h no es una meta ausente. Si faltan
 tarifas de turnos con horas asignadas, se indica que el coste es parcial.
+
+## Persistencia y consultas
+
+Se mantiene una entrada por empleado y fecha; no se incorpora fichaje ni se consideran los objetivos como horas trabajadas. El sector laboral y el equipo para repartir propinas siguen siendo conceptos separados. La migración optativa de PostgreSQL prepara un índice por fecha y empleado para las vistas por rango sin sustituir la unicidad por empleado y fecha. Ver el [procedimiento PostgreSQL](../../../database/postgresql/README.md).

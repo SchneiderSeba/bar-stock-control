@@ -3,6 +3,7 @@ package com.barstock.api;
 import com.barstock.model.*;
 import com.barstock.repository.*;
 import com.barstock.service.DashboardQuery;
+import com.barstock.service.StockReconciliation;
 import com.barstock.service.InvoiceReceiving;
 import com.barstock.service.ProductCatalog;
 import jakarta.transaction.Transactional;
@@ -33,10 +34,12 @@ public class ApiController {
     private final ProductCatalog catalog;
     private final InvoiceReceiving receiving;
     private final DashboardQuery dashboardQuery;
+    private final StockReconciliation stockReconciliation;
 
     public ApiController(ProductRepository products, SupplierRepository suppliers, InvoiceRepository invoices,
                          StockMovementRepository movements, ProductSupplierSkuRepository supplierSkus,
-                         ProductCatalog catalog, InvoiceReceiving receiving, DashboardQuery dashboardQuery) {
+                         ProductCatalog catalog, InvoiceReceiving receiving, DashboardQuery dashboardQuery,
+                         StockReconciliation stockReconciliation) {
         this.products = products;
         this.suppliers = suppliers;
         this.invoices = invoices;
@@ -45,6 +48,7 @@ public class ApiController {
         this.catalog = catalog;
         this.receiving = receiving;
         this.dashboardQuery = dashboardQuery;
+        this.stockReconciliation = stockReconciliation;
     }
 
     @GetMapping("/health") public Map<String, String> health() { return Map.of("status", "ok"); }
@@ -52,9 +56,13 @@ public class ApiController {
     @GetMapping("/products") public List<Product> listProducts() { return products.findAllByOrderByNameAsc(); }
     @GetMapping("/products/{id}/movements") public List<MovementView> productMovements(@PathVariable Long id) {
         if (!products.existsById(id)) throw notFound("Product");
-        return movements.findAllByProductIdOrderByCreatedAtDescIdDesc(id).stream().map(m -> new MovementView(m.getId(),m.getMovementType(),m.getQuantityChange(),m.getReferenceType(),m.getReferenceId(),m.getReason(),m.getCreatedAt())).toList();
+        return movements.findAllByProductIdOrderByCreatedAtDescIdDesc(id).stream().map(m -> new MovementView(m.getId(),m.getMovementType(),m.getQuantityChange(),m.getQuantityUnit(),m.getReferenceType(),m.getReferenceId(),m.getReason(),m.getCreatedAt())).toList();
     }
-    public record MovementView(Long id,StockMovement.Type movementType,BigDecimal quantityChange,String referenceType,Long referenceId,String reason,java.time.Instant createdAt) {}
+    public record MovementView(Long id,StockMovement.Type movementType,BigDecimal quantityChange,String quantityUnit,String referenceType,Long referenceId,String reason,java.time.Instant createdAt) {}
+    @GetMapping("/products/{id}/reconciliation")
+    public StockReconciliation.Result reconcileStock(@PathVariable Long id) {
+        return stockReconciliation.read(id);
+    }
     @PostMapping("/products") @ResponseStatus(HttpStatus.CREATED)
     @Transactional public Product createProduct(@Valid @RequestBody ProductInput input) { return products.save(catalog.configure(new Product(), input)); }
     @PostMapping("/products/bulk") @ResponseStatus(HttpStatus.CREATED)
@@ -108,12 +116,13 @@ public class ApiController {
         if (input.quantity() == null || input.quantity().signum() >= 0)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Las entradas de stock deben registrarse mediante una factura. Para una salida, ingresa una cantidad negativa");
         Product product = product(id);
-        BigDecimal next = product.getStock().add(input.quantity());
+        BigDecimal quantity = input.quantity().setScale(6, java.math.RoundingMode.HALF_UP);
+        if (quantity.signum() == 0)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La cantidad es demasiado pequeña para registrarse en stock");
+        BigDecimal next = product.getStock().add(quantity);
         if (next.signum() < 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Stock cannot be negative");
         product.setStock(next);
-        StockMovement movement = new StockMovement();
-        movement.setProduct(product); movement.setMovementType(StockMovement.Type.ADJUSTMENT);
-        movement.setQuantityChange(input.quantity()); movement.setReason(input.reason());
+        StockMovement movement = StockMovement.record(product, StockMovement.Type.ADJUSTMENT, quantity, input.reason());
         movements.save(movement);
         return products.save(product);
     }

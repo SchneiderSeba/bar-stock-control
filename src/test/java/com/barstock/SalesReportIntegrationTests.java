@@ -157,6 +157,9 @@ class SalesReportIntegrationTests {
             .filter(m -> m.getMovementType() == StockMovement.Type.SALE).toList();
         assertEquals(1, sales.size());
         assertEquals(0, new BigDecimal("-2").compareTo(sales.get(0).getQuantityChange()));
+        assertEquals("L", sales.get(0).getQuantityUnit());
+        mvc.perform(get("/api/products/{id}/reconciliation", keg)).andExpect(status().isOk())
+            .andExpect(jsonPath("$.status").value("VERIFIED")).andExpect(jsonPath("$.expectedQuantity").value(298));
     }
     @Test void productMixCanUseSavedMenuRecipe() throws Exception {
         long keg=product("MIX-RECIPE-KEG","keg",null),bottle=product("MIX-RECIPE-BOTTLE","bottle",700);

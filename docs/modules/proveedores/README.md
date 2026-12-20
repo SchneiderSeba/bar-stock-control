@@ -19,3 +19,7 @@ El formulario modifica nombre, contacto, email, teléfono y Tax ID. La edición 
 ## Área de prueba
 
 El área de prueba incluye dos proveedores ficticios vinculados al catálogo por SKU. Ver [Datos de prueba](../datos-prueba/README.md) para el flujo y la separación de datos.
+
+## Códigos antiguos
+
+La migración de PostgreSQL V3 copia a `product_supplier_skus` las asignaciones antiguas inequívocas, una sola vez por esquema, sin cambiar el proveedor registrado en las facturas. Un SKU libre en otro proveedor no se considera un conflicto para este proveedor. Si el mismo proveedor ya usa ese SKU en otro producto, no se reasigna: el vínculo nuevo queda pendiente de revisión y se conserva la referencia anterior. Ver el [módulo Productos](../productos/README.md) para criterios y auditoría.

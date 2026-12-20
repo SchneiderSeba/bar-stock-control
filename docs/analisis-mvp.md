@@ -124,7 +124,14 @@ Los demás apartados contienen propuestas y pruebas de aceptación independiente
 
 ## 5. Base de datos e infraestructura
 
-### Modelo de datos
+### Estado de implementación
+
+- ✅ Catálogo, facturas e inventario: se conservan unicidad, versión y snapshots; la migración prepara los códigos de proveedor inequívocos sin quitar el campo legado. El costo registrado por última recepción y el promedio de compras se muestran por separado. Los movimientos nuevos guardan su unidad y se concilian cuando existe un saldo inicial verificable; un dato histórico desconocido no se sustituye por cero.
+- ✅ Ventas: se conserva la evidencia CSV/JSON y la receta histórica. La migración audita referencias y protege las nuevas con una FK; no corrige huérfanos inventando vínculos. La normalización de ingredientes queda fuera hasta que haya una consulta que la justifique.
+- ✅ Jornadas y propinas: se mantiene empleado + fecha y la separación entre objetivos, turnos y reparto. La creación concurrente de quincenas se coordina en la base; edición y confirmación usan el bloqueo del período.
+- ✅ Infraestructura: Flyway, índices candidatos, inventario del esquema y coordinación PostgreSQL de la demo preparados. El [procedimiento de activación](../database/postgresql/README.md) mantiene una réplica y exige validar una copia anonimizada de producción antes de activar las migraciones versionadas. Activación pendiente; no se modifica la configuración de Railway.
+
+### Modelo de datos (evaluación original)
 
 | Entidades y relaciones | Evaluación y propuesta |
 | --- | --- |
@@ -134,7 +141,7 @@ Los demás apartados contienen propuestas y pruebas de aceptación independiente
 | [ShiftEntry](../src/main/java/com/barstock/model/ShiftEntry.java#L7), [LaborTarget](../src/main/java/com/barstock/model/LaborTarget.java#L7), TipEmployee | Una entrada por empleado y día funciona para totales. No representa dos franjas ni distingue planificación y horas trabajadas. Conservar la clave actual hasta que se necesite registrar entradas y salidas. Separar objetivos por período de las horas reales. Mantener equipo de propinas y sector laboral como conceptos distintos. |
 | TipPeriod → TipDay y TipHours → TipEmployee | Mantener separada la copia de horas del reparto para respetar correcciones. [TipController:49–52](../src/main/java/com/barstock/api/TipController.java#L49) busca solapes en memoria. Una fecha inicial única no excluye dos quincenas con una semana común. Serializar creación y cierre por local o usar restricción de rangos en PostgreSQL. Probar creación concurrente y edición simultánea con confirmación. Riesgo inferido, sin prueba concurrente. |
 
-### Evolución segura del esquema
+### Evolución segura del esquema (plan original)
 
 **P1.** [application.yml](../src/main/resources/application.yml#L10) usa actualización automática de esquema en H2 y PostgreSQL. [bar_stock.sql](../database/bar_stock.sql#L1) contiene sintaxis MySQL y [los scripts históricos](../database/migrations) llegan a 006. El esquema efectivo de producción requiere verificación. Evitar ejecutar esos scripts directamente en PostgreSQL.
 

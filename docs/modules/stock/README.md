@@ -27,3 +27,20 @@ El área de prueba incluye entradas por factura, salidas por venta y un ajuste. 
 ## Entradas por factura
 
 [`InvoiceReceiving`](../../../src/main/java/com/barstock/service/InvoiceReceiving.java) normaliza una sola cantidad por línea, en litros para barriles, y la aplica como entrada idéntica en `products.stock` y `stock_movements.quantity_change`. El guardado de facturas es atómico. La vista consulta el mismo endpoint de movimientos y no suma una conversión por separado.
+
+## Conciliación del saldo y unidades históricas
+
+La ficha de producto consulta `GET /api/products/{id}/reconciliation`. En el backend, `StockReconciliation` lee el saldo y suma el libro de movimientos en la misma vista de la base de datos. Para nuevas altas se guarda el saldo inicial conocido (cero en altas normales y en altas desde una factura). La ficha muestra **Stock conciliado** si saldo inicial + movimientos coincide con el saldo vigente, **Diferencia de stock** si no coincide, o **Conciliación no verificable** si falta el saldo inicial o hay unidades desconocidas o incompatibles. Es una comprobación contable, no un recuento físico; nunca corrige ni inventa cantidades.
+
+Cada nueva compra, venta o ajuste persiste `stock_movements.quantity_unit` con la unidad de stock al registrar el movimiento (por ejemplo, litros para barriles). `GET /api/products/{id}/movements` expone este campo como `quantityUnit`. Los movimientos anteriores conservan el valor nulo y muestran «unidad no registrada». Las salidas manuales usan el mismo valor redondeado a seis decimales para actualizar el saldo y el libro; se rechazan cambios que redondeen a cero.
+
+```mermaid
+flowchart LR
+  A[Alta controlada] --> B[(products: saldo inicial, unidad inicial)]
+  C[Compra, venta o ajuste] --> D[(stock_movements: delta, unidad histórica)]
+  C --> E[(products: saldo actual)]
+  B --> F[GET conciliación por producto]
+  D --> F
+  E --> F
+  F --> G[Ficha: conciliado, diferencia o no verificable]
+```

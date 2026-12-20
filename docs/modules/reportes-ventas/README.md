@@ -31,3 +31,7 @@ Al previsualizar Product Mix, el selector de productos directos usa `GET /api/pr
 ## Aplicación y concurrencia
 
 Al aplicar, el backend interpreta una sola vez el JSON guardado, indexa las deducciones por ID de producto, comprueba los saldos antes de escribir y devuelve las líneas confirmadas sin volver a leer el JSON. Bloquea los IDs del catálogo en orden con una consulta, antes de leer las versiones actuales de los productos afectados. Así no carga imágenes ni datos de los productos ajenos al reporte y una aplicación que estuvo esperando no falla por una versión anterior. Se mantiene el alcance del bloqueo: dos períodos solapados no pueden aplicarse a la vez aunque usen productos distintos. Dos períodos no solapados que descuenten el mismo producto vuelven a verificar el saldo bajo bloqueo. No se reducen los bloqueos sin medir primero las esperas con un volumen representativo.
+
+Los nuevos movimientos de descuento de ventas guardan también la unidad de stock usada al aplicar el reporte. Las unidades históricas ya registradas no se reconstruyen ni cambian al editar el producto.
+
+La migración V3 de PostgreSQL añade una clave foránea a las asignaciones CSV de recetas. Protege nuevas asignaciones sin alterar el CSV ni el detalle guardado de reportes anteriores; si existían referencias antiguas huérfanas, quedan a la espera de una revisión explícita. Ver [Recetas](../recetas/README.md).

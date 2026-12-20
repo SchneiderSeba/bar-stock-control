@@ -22,3 +22,9 @@ Las cantidades de ingredientes se ingresan en L o ml y se normalizan para calcul
 El área de prueba incluye dos recetas ficticias que apuntan únicamente a productos del catálogo de prueba. Ver [Datos de prueba](../datos-prueba/README.md) para el flujo y la separación de datos.
 
 El selector de ingredientes recibe `GET /api/products/summary` cuando se abre Recetas. La proyección escalar del catálogo conserva identificadores, nombre, formato y estado; no hidrata imágenes ni códigos de proveedores. Los productos inactivos previamente vinculados siguen disponibles al editar.
+
+## Referencias del CSV y evidencia de ventas
+
+La importación directa por CSV ya exige una receta existente antes de guardar una asignación. En PostgreSQL, [V3](../../../src/main/resources/db/migration/postgresql/V3__supplier_codes_and_recipe_references.sql) agrega además una clave foránea de `sales_recipe_links.recipe_id` hacia `menu_recipes.id`. Se valida completamente si no hay huérfanos. Si hay huérfanos de versiones anteriores, la clave bloquea nuevas referencias o cambios a IDs inexistentes pero conserva los enlaces anteriores sin reinterpretarlos; una revisión debe confirmar por separado qué asignación corresponde. El archivo, las líneas de cada reporte y el histórico aplicado no se vuelven a generar.
+
+La [auditoría de referencias](../../../database/postgresql/audit_supplier_recipe_references.sql) es de solo lectura y puede ejecutarse por esquema. Si quedan huérfanos, verificá el vínculo esperado con el encargado antes de remapear uno; no borres enlaces en masa ni crees recetas vacías para completar la validación. Cuando la auditoría dé cero huérfanos, una migración posterior puede ejecutar `ALTER TABLE sales_recipe_links VALIDATE CONSTRAINT fk_sales_recipe_links_recipe`. No se normalizan ingredientes JSON en este cambio: hacerlo será útil cuando se necesite consultar la composición activa de las recetas desde la base.

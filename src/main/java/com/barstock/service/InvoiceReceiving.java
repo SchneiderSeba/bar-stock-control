@@ -94,6 +94,7 @@ public class InvoiceReceiving {
         // before summing, so multiple receipts of the same product also reconcile exactly.
         BigDecimal received = normalizeStockQuantity(product, line.quantity());
         product.setStock(product.getStock().add(received));
+        // Current stock valuation follows receipt order, independent of the invoice date.
         product.setCostPrice(line.unitCost());
 
         SupplierInvoiceItem item = new SupplierInvoiceItem();
@@ -149,13 +150,10 @@ public class InvoiceReceiving {
     }
 
     private StockMovement purchaseMovement(SupplierInvoice invoice, ReceivedLine line) {
-        StockMovement movement = new StockMovement();
-        movement.setProduct(line.item().getProduct());
-        movement.setMovementType(StockMovement.Type.PURCHASE);
-        movement.setQuantityChange(line.stockQuantity());
+        StockMovement movement = StockMovement.record(line.item().getProduct(), StockMovement.Type.PURCHASE,
+                line.stockQuantity(), "Supplier invoice " + invoice.getInvoiceNumber());
         movement.setReferenceType("INVOICE");
         movement.setReferenceId(invoice.getId());
-        movement.setReason("Supplier invoice " + invoice.getInvoiceNumber());
         return movement;
     }
 
