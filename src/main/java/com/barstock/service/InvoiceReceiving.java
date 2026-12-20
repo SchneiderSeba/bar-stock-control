@@ -156,7 +156,6 @@ public class InvoiceReceiving {
         movement.setReferenceType("INVOICE");
         movement.setReferenceId(invoice.getId());
         movement.setReason("Supplier invoice " + invoice.getInvoiceNumber());
-        movement.setCreatedAt(calendar.now());
         return movement;
     }
 
