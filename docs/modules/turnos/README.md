@@ -34,3 +34,17 @@ El calendario, los objetivos y el editor comparten la paleta del tema activo. En
 ## Área de prueba
 
 El área de prueba incluye turnos cercanos a la fecha actual y objetivos semanales y mensuales; los cambios no modifican horas reales. Ver [Datos de prueba](../datos-prueba/README.md) para el flujo y la separación de datos.
+
+## Resultado de guardar un turno
+
+El editor distingue rechazar la escritura de no poder refrescar el calendario.
+Si `PUT /api/general/shifts` falla, muestra el motivo en el editor, conserva
+empleado, fecha, horas y nota, y permite corregir y reenviar. Si el turno se
+guardó pero falla la recarga, el editor lo informa y **Reintentar actualización**
+repite solo los GET de turnos, empleados y objetivos, sin otro PUT.
+[`shiftSave.ts`](../../../frontend/src/shiftSave.ts) separa estos resultados.
+
+[`businessCalendar.ts`](../../../frontend/src/businessCalendar.ts) comparte el
+calendario comercial de Dublín, la semana lunes–domingo y el cálculo de coste
+con el Dashboard general. Un objetivo de 0 h no es una meta ausente. Si faltan
+tarifas de turnos con horas asignadas, se indica que el coste es parcial.

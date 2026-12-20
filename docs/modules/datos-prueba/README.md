@@ -27,3 +27,7 @@ flowchart LR
   E --> F[(barstock_demo)]
   G[Sesión y modo habitual] --> H[(Esquema habitual)]
 ```
+
+El generador fecha los ejemplos con el mismo
+[`BusinessCalendar`](../../../src/main/java/com/barstock/service/BusinessCalendar.java)
+que el backend operativo: día de Dublín y comienzo de semana el lunes.

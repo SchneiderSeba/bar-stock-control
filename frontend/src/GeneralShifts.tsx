@@ -141,11 +141,11 @@ export default function GeneralShifts(){
     </div>
     {error && <div className="error" role="alert">{error}{targetRefreshFailed && <button className="ghost" disabled={busy} type="button"
       onClick={()=>void run(()=>refreshAfterShiftWrite(reload),handleTargetResult)}>Reintentar actualización</button>}</div>}
-    <div className="grid-two">{summary('Esta semana',week,addDays(week,6),'WEEK')}{summary(formatMonth(view),view,endOfMonth(view),'MONTH')}</div>
+    <div className="grid-two">{summary(week === startOfWeek(businessToday()) ? 'Esta semana' : 'Semana seleccionada',week,addDays(week,6),'WEEK')}{summary(formatMonth(view),view,endOfMonth(view),'MONTH')}</div>
     {editingGoals && <div className="grid-two">
       <form className="card general-target" onSubmit={event=>saveTarget(event,'WEEK',week,weekGoal)}>
         <h3>Horas esperadas · semana {week}</h3>
-        <input aria-label="Seleccionar semana" type="date" min={first} max={last} value={weekDate} onChange={event=>setWeekDate(event.target.value)}/>
+        <input aria-label="Seleccionar semana" type="date" min={first} max={last} value={weekDate} onChange={event=>{if(event.target.value)setWeekDate(event.target.value)}}/>
         <input aria-label="Horas esperadas semana" type="number" min="0" step="0.25" required value={weekGoal} onChange={event=>setWeekGoal(event.target.value)} placeholder={String(goal('WEEK',week)??'Horas')}/>
         <button className="primary" disabled={busy||targetRefreshFailed}>Guardar</button>
       </form>

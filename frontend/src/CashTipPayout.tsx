@@ -4,14 +4,11 @@ import { generalApi, tipsApi } from './api'
 import type { TipEmployee, TipPeriod } from './types'
 import CashTipHoursTable from './CashTipHoursTable'
 import CashTipWeeklySummary from './CashTipWeeklySummary'
-import { euro, teams } from './cashTipPresentation'
+import { teams } from './cashTipPresentation'
+import { addDays, euro } from './businessCalendar'
 import './tips.css'
 
-const date = (start: string, offset: number) => {
-  const d = new Date(`${start}T12:00:00Z`)
-  d.setUTCDate(d.getUTCDate() + offset)
-  return d.toISOString().slice(0, 10)
-}
+
 
 export default function CashTipPayout() {
   const location = useLocation()
@@ -54,7 +51,7 @@ export default function CashTipPayout() {
   }, [location.search])
   const period = periods.find((p) => p.id === selected),
     days = period
-      ? Array.from({ length: 14 }, (_, i) => date(period.startDate, i))
+      ? Array.from({ length: 14 }, (_, i) => addDays(period.startDate, i))
       : []
   const run = async (action: () => Promise<unknown>) => {
     setBusy(true)
@@ -136,7 +133,7 @@ export default function CashTipPayout() {
           <div className="tips-period-head">
             <div>
               <h2>
-                {period.startDate} al {date(period.startDate, 13)}
+                {period.startDate} al {addDays(period.startDate, 13)}
               </h2>
               <span className="status good">{period.status}</span>
             </div>

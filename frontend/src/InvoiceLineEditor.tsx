@@ -2,10 +2,7 @@ import ProductLink from './ProductLink'
 import { purchaseUnit } from './inventory'
 import type { Product } from './types'
 
-const euro = new Intl.NumberFormat('en-IE', {
-  style: 'currency',
-  currency: 'EUR'
-})
+import { euro } from './businessCalendar'
 
 export type InvoiceLine = {
   key: number

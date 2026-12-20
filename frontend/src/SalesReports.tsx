@@ -1,3 +1,4 @@
+import {businessToday} from './businessCalendar'
 import ProductLink from './ProductLink'
 import ProductMixForm from './ProductMixForm'
 import {useEffect,useState,type FormEvent} from 'react'
@@ -32,7 +33,7 @@ export default function SalesReports({reload}:{reload:()=>Promise<void>}){
    <p className="section-copy">Carga las ventas, revisa los ítems y aplica el descuento al stock. Primero se valida todo el reporte.</p>
    <form className="form-grid" onSubmit={upload}>
     <label>Período<select name="period" value={period} disabled={busy} onChange={e=>setPeriod(e.target.value as typeof period)}><option value="DAILY">Por día</option><option value="WEEKLY">Por semana (7 días)</option><option value="MONTHLY">Por mes</option></select></label>
-    <label>{period==='MONTHLY'?'Fecha del mes':'Fecha de inicio'}<input name="startDate" type="date" required disabled={busy} defaultValue={new Date().toISOString().slice(0,10)}/></label>
+    <label>{period==='MONTHLY'?'Fecha del mes':'Fecha de inicio'}<input name="startDate" type="date" required disabled={busy} defaultValue={businessToday()}/></label>
     <label className="wide">Archivo CSV<input name="file" type="file" accept=".csv,text/csv" required disabled={busy||previewBusy} onChange={e=>chooseCsv(e.target.files?.[0])}/></label>
     {previewBusy&&<p className="wide">Leyendo ítems del CSV…</p>}
     {csvPreview&&<div className="wide csv-recipe-review"><strong>Vincular ítems vendidos con recetas</strong><p>Elige una receta para los SKU que representan un cóctel u otra preparación. Los SKU que ya corresponden a productos pueden seguir descontando stock directamente. Confirma los vínculos nuevos al subir.</p><div className="product-mix-list">{csvPreview.items.map(item=><div className="csv-recipe-row" key={item.sku}><div><strong>{item.name||item.sku}</strong><small>{item.sku} · {item.sold} vendidos</small></div><select aria-label={`Receta para ${item.sku}`} value={csvChoices[item.sku]||''} onChange={e=>setCsvChoices(current=>({...current,[item.sku]:e.target.value?Number(e.target.value):null}))}><option value="">{item.matchesProduct?'Producto directo':'Seleccionar receta'}</option>{csvRecipes.map(recipe=><option key={recipe.id} value={recipe.id}>{recipe.name}</option>)}</select></div>)}</div></div>}

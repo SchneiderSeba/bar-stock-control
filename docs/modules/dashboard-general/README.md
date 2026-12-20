@@ -28,3 +28,13 @@ El resumen usa una banda de indicadores y los gráficos de horas y costos compar
 ## Área de prueba
 
 Los gráficos y los indicadores de horas y costos se calculan a partir de turnos, empleados y objetivos ficticios en el área de prueba. Ver [Datos de prueba](../datos-prueba/README.md) para el flujo y la separación de datos.
+
+## Semanas, objetivos y coste
+
+[`businessCalendar.ts`](../../../frontend/src/businessCalendar.ts) comparte las
+fechas comerciales de Dublín y el coste programado con Turnos. Los cuatro
+períodos empiezan el lunes. La gráfica no dibuja un objetivo inexistente como
+si fuera 0 h; un objetivo guardado de 0 h sí se compara con las horas programadas.
+Los empleados con tarifa 0 se consideran cubiertos. Si falta una tarifa en un
+turno con horas, el coste semanal se etiqueta como parcial. Sigue siendo una
+estimación a las tarifas registradas actualmente, no un coste histórico liquidado.

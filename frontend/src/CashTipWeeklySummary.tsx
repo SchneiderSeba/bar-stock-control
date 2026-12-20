@@ -1,5 +1,5 @@
 import type { TipWeek } from './types'
-import { euro } from './cashTipPresentation'
+import { euro } from './businessCalendar'
 
 export default function CashTipWeeklySummary({
   weeks

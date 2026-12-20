@@ -1,6 +1,7 @@
 import {useEffect,useState,type FormEvent} from 'react'
 import {Link,useNavigate,useParams} from 'react-router-dom'
 import {generalApi} from './api'
+import {addDays,businessToday,euro} from './businessCalendar'
 import type {LaborEmployee,ShiftEntry} from './types'
 import './general.css'
 
@@ -8,9 +9,6 @@ type EmployeeForm={name:string;position:string;sector:NonNullable<LaborEmployee[
 const blank:EmployeeForm={name:'',position:'',sector:'FLOOR',team:'FLOOR',email:'',phone:'',hourlyCost:0,active:true}
 const sectorName={MANAGERS:'Managers',BAR:'Bar',FLOOR:'Floor'}
 const teamName={MANAGER:'Manager',FLOOR:'Sala',KITCHEN:'Cocina'}
-const euro=new Intl.NumberFormat('en-IE',{style:'currency',currency:'EUR'})
-const daysAgo=(n:number)=>{const d=new Date();d.setUTCDate(d.getUTCDate()-n);return d.toISOString().slice(0,10)}
-
 export default function GeneralEmployees(){
  const {id}=useParams(),navigate=useNavigate(),isNew=id==='new',employeeId=Number(id)
  const [people,setPeople]=useState<LaborEmployee[]>([]),[employee,setEmployee]=useState<LaborEmployee>(),[form,setForm]=useState<EmployeeForm>(blank)
@@ -18,7 +16,8 @@ export default function GeneralEmployees(){
  useEffect(()=>{let active=true;setLoading(true);setError('');if(!id){generalApi.employees().then(p=>{if(active)setPeople(p)}).catch(e=>{if(active)setError(e.message)}).finally(()=>{if(active)setLoading(false)});return()=>{active=false}}
   if(isNew){setForm(blank);setLoading(false);return()=>{active=false}}
   if(!Number.isSafeInteger(employeeId)||employeeId<=0){setError('Empleado inválido');setLoading(false);return()=>{active=false}}
-  Promise.all([generalApi.employee(employeeId),generalApi.shifts(daysAgo(89),daysAgo(0))]).then(([p,s])=>{if(active){setEmployee(p);setForm({name:p.name,position:p.position||'',sector:p.sector||'FLOOR',team:p.team,email:p.email||'',phone:p.phone||'',hourlyCost:p.hourlyCost??0,active:p.active});setRecent(s.filter(x=>x.employeeId===p.id))}}).catch(e=>{if(active)setError(e.message)}).finally(()=>{if(active)setLoading(false)});return()=>{active=false}
+  const today=businessToday()
+  Promise.all([generalApi.employee(employeeId),generalApi.shifts(addDays(today,-89),today)]).then(([p,s])=>{if(active){setEmployee(p);setForm({name:p.name,position:p.position||'',sector:p.sector||'FLOOR',team:p.team,email:p.email||'',phone:p.phone||'',hourlyCost:p.hourlyCost??0,active:p.active});setRecent(s.filter(x=>x.employeeId===p.id))}}).catch(e=>{if(active)setError(e.message)}).finally(()=>{if(active)setLoading(false)});return()=>{active=false}
  },[id,employeeId,isNew])
  async function save(e:FormEvent){e.preventDefault();setBusy(true);setError('');try{const result=isNew?await generalApi.createEmployee(form):await generalApi.updateEmployee(employeeId,form);setEmployee(result);setEditing(false);if(isNew)navigate(`/general/employees/${result.id}`,{replace:true})}catch(e){setError(e instanceof Error?e.message:'No se pudo guardar el empleado')}finally{setBusy(false)}}
  if(!id)return <div className="general-page"><div className="card-head"><h2>Empleados</h2><Link className="primary" to="/general/employees/new">Nuevo empleado</Link></div>{error&&<div className="error" role="alert">{error}</div>}{loading?<p>Cargando empleados…</p>:people.length?<div className="employee-grid">{people.map(p=><Link className="card employee-card" key={p.id} to={`/general/employees/${p.id}`}><strong>{p.name}</strong><span>{p.position||'Sin puesto'} · {sectorName[p.sector||'FLOOR']}</span><small>{p.active?'Activo':'Inactivo'} · {teamName[p.team]}</small></Link>)}</div>:<p className="card">Todavía no hay empleados. Crea el primero para asignarle turnos.</p>}</div>

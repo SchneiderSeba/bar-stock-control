@@ -1,3 +1,4 @@
+import {businessToday} from './businessCalendar'
 import {useState,type FormEvent} from 'react'
 import {api} from './api'
 import type {MenuRecipe,Product,ProductMixPreview,ProductMixRecipe,SalesReport} from './types'
@@ -8,7 +9,7 @@ const empty=(itemName:string):ProductMixRecipe=>({itemName,ignored:false,compone
 export default function ProductMixForm({onUploaded}:{onUploaded:(report:SalesReport)=>void}){
  const [file,setFile]=useState<File>(),[preview,setPreview]=useState<ProductMixPreview>(),[products,setProducts]=useState<Product[]>([]),[menuRecipes,setMenuRecipes]=useState<MenuRecipe[]>([])
  const [recipes,setRecipes]=useState<Record<string,ProductMixRecipe>>({}),[period,setPeriod]=useState<'DAILY'|'WEEKLY'|'MONTHLY'>('MONTHLY')
- const [startDate,setStartDate]=useState(new Date().toISOString().slice(0,10)),[search,setSearch]=useState(''),[onlyUnresolved,setOnlyUnresolved]=useState(true)
+ const [startDate,setStartDate]=useState(businessToday),[search,setSearch]=useState(''),[onlyUnresolved,setOnlyUnresolved]=useState(true)
  const [busy,setBusy]=useState(false),[error,setError]=useState('')
  const valid=(recipe:ProductMixRecipe)=>recipe.ignored||(recipe.recipeId?menuRecipes.some(r=>r.id===recipe.recipeId):recipe.components.length>0&&recipe.components.every(c=>products.some(p=>p.id===c.productId)&&Number(c.stockUnitsPerSale)>0&&Number.isFinite(Number(c.stockUnitsPerSale)))&&new Set(recipe.components.map(c=>c.productId)).size===recipe.components.length)
  function update(name:string,change:(current:ProductMixRecipe)=>ProductMixRecipe){setRecipes(current=>({...current,[name]:change(current[name]||empty(name))}))}

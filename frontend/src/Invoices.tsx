@@ -11,6 +11,7 @@ import { NavLink } from 'react-router-dom'
 import type { OCR, ProgressInfo } from 'runonweb/ocr'
 import { api } from './api'
 import { purchaseUnit } from './inventory'
+import { businessToday, euro } from './businessCalendar'
 import {
   parseInvoiceOcr,
   parseInvoiceOcrText,
@@ -19,10 +20,6 @@ import {
 } from './invoiceOcr'
 import type { Invoice, Product, Supplier } from './types'
 
-const euro = new Intl.NumberFormat('en-IE', {
-  style: 'currency',
-  currency: 'EUR'
-})
 const emptyLine = (key: number): InvoiceLine => ({
   key,
   productId: '',
@@ -146,7 +143,7 @@ function InvoiceForm({
   const [supplierId, setSupplierId] = useState(''),
     [invoiceNumber, setInvoiceNumber] = useState(''),
     [invoiceDate, setInvoiceDate] = useState(
-      new Date().toISOString().slice(0, 10)
+      businessToday()
     )
   const [scanning, setScanning] = useState(false),
     [scanStatus, setScanStatus] = useState(''),
