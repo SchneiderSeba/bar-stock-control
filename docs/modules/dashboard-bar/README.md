@@ -23,3 +23,7 @@ El dashboard muestra los cuatro indicadores de inventario en una banda encima de
 ## Área de prueba
 
 Los indicadores y las comparaciones de ventas y compras se calculan con ejemplos del esquema de prueba cuando esa área está activa. Ver [Datos de prueba](../datos-prueba/README.md) para el flujo y la separación de datos.
+
+En las comparaciones de ventas, la interfaz muestra los reportes excluidos
+por separado para ambos períodos y no presenta el cambio porcentual como
+completo si falta alguno. La vista de compras no se ve afectada.
