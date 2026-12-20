@@ -2,13 +2,11 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { Link, useLocation } from 'react-router-dom'
 import { generalApi, tipsApi } from './api'
 import type { TipEmployee, TipPeriod } from './types'
+import CashTipHoursTable from './CashTipHoursTable'
+import CashTipWeeklySummary from './CashTipWeeklySummary'
+import { euro, teams } from './cashTipPresentation'
 import './tips.css'
 
-const euro = new Intl.NumberFormat('en-IE', {
-  style: 'currency',
-  currency: 'EUR'
-})
-const teams = { FLOOR: 'Sala', KITCHEN: 'Cocina', MANAGER: 'Manager' }
 const date = (start: string, offset: number) => {
   const d = new Date(`${start}T12:00:00Z`)
   d.setUTCDate(d.getUTCDate() + offset)
@@ -178,18 +176,13 @@ export default function CashTipPayout() {
               {period.errors.join(' · ')}
             </div>
           )}
-          <div className="tips-weeks">
-            {[period.week1, period.week2].map((w, i) => (
-              <div key={i}>
-                <strong>Semana {i + 1}</strong>
-                <span>Propinas {euro.format(w.cash)}</span>
-                <span>Sala {euro.format(w.floorPool)}</span>
-                <span>Cocina {euro.format(w.kitchenPool)}</span>
-                <span>Pago en billetes {euro.format(w.rounded)}</span>
-                <span>Remanente {euro.format(w.remainder)}</span>
-              </div>
-            ))}
-          </div>
+          {period.reconstructed && (
+            <p className="form-note" role="note">
+              Este reparto histórico se reconstruyó con los datos disponibles;
+              no hay un registro del cálculo original.
+            </p>
+          )}
+          <CashTipWeeklySummary weeks={[period.week1, period.week2]} />
           <h3>Propinas diarias</h3>
           <div className="tips-days">
             {days.map((day) => (
@@ -216,70 +209,18 @@ export default function CashTipPayout() {
               </label>
             ))}
           </div>
-          <h3>Horas por empleado</h3>
-          <div className="table-wrap">
-            <table className="tips-hours">
-              <thead>
-                <tr>
-                  <th>Empleado</th>
-                  {days.map((day, i) => (
-                    <th key={day}>
-                      {i === 7 ? 'S2 · ' : ''}
-                      {day.slice(5)}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {employees
-                  .filter(
-                    (e) =>
-                      e.active ||
-                      period.hours.some((h) => h.employeeId === e.id)
-                  )
-                  .map((e) => (
-                    <tr key={e.id}>
-                      <td>
-                        {e.name}
-                        <small>{teams[e.team]}</small>
-                      </td>
-                      {days.map((day) => {
-                        const current =
-                          period.hours.find(
-                            (h) => h.day === day && h.employeeId === e.id
-                          )?.hours ?? 0
-                        return (
-                          <td key={day}>
-                            <input
-                              aria-label={`${e.name} ${day}`}
-                              type="number"
-                              min="0"
-                              max="24"
-                              step="0.25"
-                              disabled={busy || period.status !== 'DRAFT'}
-                              defaultValue={current}
-                              key={`${period.id}-${e.id}-${day}-${current}`}
-                              onBlur={(event) => {
-                                const hours = Number(event.target.value)
-                                if (hours !== Number(current))
-                                  void run(() =>
-                                    tipsApi.setHours(
-                                      period.id,
-                                      day,
-                                      e.id,
-                                      hours
-                                    )
-                                  )
-                              }}
-                            />
-                          </td>
-                        )
-                      })}
-                    </tr>
-                  ))}
-              </tbody>
-            </table>
-          </div>
+          <CashTipHoursTable
+            employees={employees}
+            days={days}
+            periodId={period.id}
+            hours={period.hours}
+            editable={!busy && period.status === 'DRAFT'}
+            onSetHours={(employeeId, day, hours) =>
+              void run(() =>
+                tipsApi.setHours(period.id, day, employeeId, hours)
+              )
+            }
+          />
           <h3>Reparto</h3>
           <div className="table-wrap">
             <table>

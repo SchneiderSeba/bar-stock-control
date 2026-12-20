@@ -1,4 +1,5 @@
 import ProductLink from './ProductLink'
+import InvoiceLineEditor, { type InvoiceLine } from './InvoiceLineEditor'
 import {
   useEffect,
   useRef,
@@ -9,7 +10,7 @@ import {
 import { NavLink } from 'react-router-dom'
 import type { OCR, ProgressInfo } from 'runonweb/ocr'
 import { api } from './api'
-import { purchaseUnit, stockUnit } from './inventory'
+import { purchaseUnit } from './inventory'
 import {
   parseInvoiceOcr,
   parseInvoiceOcrText,
@@ -22,25 +23,7 @@ const euro = new Intl.NumberFormat('en-IE', {
   style: 'currency',
   currency: 'EUR'
 })
-type Line = {
-  key: number
-  productId: string
-  quantity: string
-  unitCost: string
-  supplierSku: string
-  isNew: boolean
-  newSku: string
-  newName: string
-  category: string
-  unit: string
-  volumeMl: string
-  kegSizeLitres: string
-  minimumStock: string
-  sellingPrice: string
-  ocrSource?: string
-  ocrConfidence?: number
-}
-const emptyLine = (key: number): Line => ({
+const emptyLine = (key: number): InvoiceLine => ({
   key,
   productId: '',
   quantity: '',
@@ -156,7 +139,7 @@ function InvoiceForm({
   onClose: () => void
   onDone: () => Promise<void>
 }) {
-  const [lines, setLines] = useState<Line[]>([emptyLine(1)]),
+  const [lines, setLines] = useState<InvoiceLine[]>([emptyLine(1)]),
     [nextKey, setNextKey] = useState(2),
     [busy, setBusy] = useState(false),
     [error, setError] = useState('')
@@ -200,11 +183,9 @@ function InvoiceForm({
     [previewUrl]
   )
 
-  const change = (key: number, field: keyof Line, value: string | boolean) =>
+  const updateLine = (key: number, patch: Partial<InvoiceLine>) =>
     setLines((current) =>
-      current.map((line) =>
-        line.key === key ? { ...line, [field]: value } : line
-      )
+      current.map((line) => (line.key === key ? { ...line, ...patch } : line))
     )
   const describeProgress = (info: ProgressInfo) => {
     setScanProgress(info.progress)
@@ -583,294 +564,25 @@ function InvoiceForm({
                 OCR encuentra un SKU desconocido, te pedirá aquí los datos
                 obligatorios y lo creará junto con la factura.
               </p>
-              {lines.map((line, index) => {
-                const product = products.find(
-                  (p) => p.id === Number(line.productId)
-                )
-                const unit = line.isNew ? line.unit : product?.unit
-                const kegSize = line.isNew
-                  ? Number(line.kegSizeLitres)
-                  : product?.kegSizeLitres
-                const received =
-                  Number(line.quantity) * (unit === 'keg' ? kegSize || 50 : 1)
-                const needsReview = Boolean(
-                  line.ocrSource &&
-                    (!line.quantity ||
-                      !line.unitCost ||
-                      (line.ocrConfidence ?? 1) < 0.7)
-                )
-                return (
-                  <div
-                    className={`invoice-line ${line.ocrSource ? 'ocr-line' : ''} ${line.isNew ? 'new-product-line' : ''} ${needsReview ? 'needs-review' : ''}`}
-                    key={line.key}
-                  >
-                    <label>
-                      Producto {index + 1}
-                      <select
-                        aria-label={`Producto ${index + 1}`}
-                        required
-                        value={
-                          line.isNew
-                            ? '__new__'
-                            : line.productId
-                              ? JSON.stringify([
-                                  line.productId,
-                                  line.supplierSku
-                                ])
-                              : ''
-                        }
-                        disabled={busy}
-                        onChange={(e) => {
-                          if (e.target.value === '__new__') {
-                            setLines((current) =>
-                              current.map((item) =>
-                                item.key === line.key
-                                  ? {
-                                      ...item,
-                                      isNew: true,
-                                      productId: '',
-                                      supplierSku:
-                                        item.supplierSku || item.newSku
-                                    }
-                                  : item
-                              )
-                            )
-                            return
-                          }
-                          const [productId, sku] = e.target.value
-                            ? JSON.parse(e.target.value)
-                            : ['', '']
-                          setLines((current) =>
-                            current.map((item) =>
-                              item.key === line.key
-                                ? {
-                                    ...item,
-                                    isNew: false,
-                                    productId,
-                                    supplierSku: sku
-                                  }
-                                : item
-                            )
-                          )
-                        }}
-                      >
-                        <option value="">Seleccionar ítem</option>
-                        {available.map(({ product: p, sku }) => (
-                          <option
-                            key={p.id + ':' + sku}
-                            value={JSON.stringify([String(p.id), sku])}
-                          >
-                            {sku} · {p.name} ({purchaseUnit(p)})
-                          </option>
-                        ))}
-                        <option value="__new__">
-                          ＋ Producto nuevo / SKU desconocido
-                        </option>
-                      </select>
-                    </label>
-                    <label>
-                      Cantidad {product ? `(${purchaseUnit(product)})` : ''}
-                      <input
-                        aria-label={`Cantidad ${index + 1}`}
-                        type="number"
-                        min="0.001"
-                        step="0.001"
-                        required
-                        value={line.quantity}
-                        disabled={busy}
-                        onChange={(e) =>
-                          change(line.key, 'quantity', e.target.value)
-                        }
-                      />
-                    </label>
-                    <label>
-                      Costo por {product ? purchaseUnit(product) : 'unidad'} (€)
-                      <input
-                        aria-label={`Costo ${index + 1}`}
-                        type="number"
-                        min="0"
-                        step="0.01"
-                        required
-                        value={line.unitCost}
-                        disabled={busy}
-                        onChange={(e) =>
-                          change(line.key, 'unitCost', e.target.value)
-                        }
-                      />
-                    </label>
-                    <button
-                      type="button"
-                      className="ghost"
-                      aria-label={`Quitar ítem ${index + 1}`}
-                      disabled={busy || lines.length === 1}
-                      onClick={() =>
-                        setLines((current) =>
-                          current.filter((item) => item.key !== line.key)
-                        )
-                      }
-                    >
-                      Quitar
-                    </button>
-                    {line.isNew && (
-                      <section className="wide new-product-fields">
-                        <h4>Completa el producto nuevo</h4>
-                        <label>
-                          SKU del proveedor
-                          <input
-                            required
-                            maxLength={50}
-                            value={line.supplierSku}
-                            disabled={busy}
-                            onChange={(e) => {
-                              change(line.key, 'supplierSku', e.target.value)
-                              change(line.key, 'newSku', e.target.value)
-                            }}
-                          />
-                        </label>
-                        <label>
-                          SKU interno
-                          <input
-                            required
-                            maxLength={50}
-                            value={line.newSku}
-                            disabled={busy}
-                            onChange={(e) =>
-                              change(line.key, 'newSku', e.target.value)
-                            }
-                          />
-                        </label>
-                        <label>
-                          Nombre
-                          <input
-                            required
-                            maxLength={140}
-                            value={line.newName}
-                            disabled={busy}
-                            onChange={(e) =>
-                              change(line.key, 'newName', e.target.value)
-                            }
-                          />
-                        </label>
-                        <label>
-                          Categoría
-                          <input
-                            required
-                            maxLength={80}
-                            value={line.category}
-                            disabled={busy}
-                            onChange={(e) =>
-                              change(line.key, 'category', e.target.value)
-                            }
-                          />
-                        </label>
-                        <label>
-                          Formato
-                          <select
-                            required
-                            value={line.unit}
-                            disabled={busy}
-                            onChange={(e) =>
-                              change(line.key, 'unit', e.target.value)
-                            }
-                          >
-                            <option value="unit">Unidad</option>
-                            <option value="bottle">Botella</option>
-                            <option value="case">Caja</option>
-                            <option value="L">Litros</option>
-                            <option value="keg">Keg</option>
-                          </select>
-                        </label>
-                        {line.unit === 'keg' ? (
-                          <label>
-                            Tamaño del keg
-                            <select
-                              value={line.kegSizeLitres}
-                              disabled={busy}
-                              onChange={(e) =>
-                                change(
-                                  line.key,
-                                  'kegSizeLitres',
-                                  e.target.value
-                                )
-                              }
-                            >
-                              <option value="50">50 L</option>
-                              <option value="30">30 L</option>
-                              <option value="20">20 L</option>
-                            </select>
-                          </label>
-                        ) : (
-                          line.unit !== 'L' && (
-                            <label>
-                              Mililitros por {line.unit}
-                              <input
-                                type="number"
-                                min="1"
-                                step="1"
-                                required
-                                value={line.volumeMl}
-                                disabled={busy}
-                                onChange={(e) =>
-                                  change(line.key, 'volumeMl', e.target.value)
-                                }
-                              />
-                            </label>
-                          )
-                        )}
-                        <label>
-                          Stock mínimo
-                          <input
-                            type="number"
-                            min="0"
-                            step="0.001"
-                            required
-                            value={line.minimumStock}
-                            disabled={busy}
-                            onChange={(e) =>
-                              change(line.key, 'minimumStock', e.target.value)
-                            }
-                          />
-                        </label>
-                        <label>
-                          Precio de venta (€)
-                          <input
-                            type="number"
-                            min="0"
-                            step="0.01"
-                            required
-                            value={line.sellingPrice}
-                            disabled={busy}
-                            onChange={(e) =>
-                              change(line.key, 'sellingPrice', e.target.value)
-                            }
-                          />
-                        </label>
-                      </section>
-                    )}
-                    {line.ocrSource && (
-                      <small className="wide ocr-source">
-                        {needsReview && <strong>Revisar · </strong>}Detectado
-                        por OCR ({Math.round((line.ocrConfidence ?? 0) * 100)}
-                        %): {line.ocrSource}
-                      </small>
-                    )}
-                    {product && (
-                      <div className="selected-product-reference">
-                        <ProductLink id={product.id} name={product.name} />
-                      </div>
-                    )}
-                    {(product || line.isNew) && (
-                      <small className="wide">
-                        Entrada: {received.toLocaleString('es')}{' '}
-                        {unit === 'keg' ? 'L' : unit || 'unidades'} · Subtotal:{' '}
-                        {euro.format(
-                          Number(line.quantity) * Number(line.unitCost)
-                        )}
-                      </small>
-                    )}
-                  </div>
-                )
-              })}
+              {lines.map((line, index) => (
+                <InvoiceLineEditor
+                  key={line.key}
+                  line={line}
+                  index={index}
+                  product={products.find(
+                    (item) => item.id === Number(line.productId)
+                  )}
+                  available={available}
+                  busy={busy}
+                  canRemove={lines.length > 1}
+                  onChange={(patch) => updateLine(line.key, patch)}
+                  onRemove={() =>
+                    setLines((current) =>
+                      current.filter((item) => item.key !== line.key)
+                    )
+                  }
+                />
+              ))}
               <button
                 type="button"
                 className="ghost"
