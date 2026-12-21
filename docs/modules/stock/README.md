@@ -28,6 +28,20 @@ El área de prueba incluye entradas por factura, salidas por venta y un ajuste. 
 
 [`InvoiceReceiving`](../../../src/main/java/com/barstock/service/InvoiceReceiving.java) normaliza una sola cantidad por línea, en litros para barriles, y la aplica como entrada idéntica en `products.stock` y `stock_movements.quantity_change`. El guardado de facturas es atómico. La vista consulta el mismo endpoint de movimientos y no suma una conversión por separado.
 
+## Historial de movimientos paginado
+
+La ficha ([`ProductDetails.tsx`](../../../frontend/src/ProductDetails.tsx)) muestra los 25 movimientos más recientes con [`ProductMovementHistory.tsx`](../../../frontend/src/ProductMovementHistory.tsx). **Cargar más movimientos** agrega la página siguiente sin recargar la ficha ni la conciliación. Si una página falla, se conservan las filas ya cargadas y se puede reintentar esa página.
+
+`GET /api/products/{id}/movements` devuelve `{ items, nextCursor }`; se continúa con `?after=<nextCursor>` hasta que el cursor sea nulo. [`StockMovementRepository.java`](../../../src/main/java/com/barstock/repository/StockMovementRepository.java) lee de `stock_movements` por producto en orden descendente de fecha e ID, usando una fila adicional para detectar si hay otra página. No cuenta filas ni usa el historial mostrado para conciliar el saldo.
+
+```mermaid
+flowchart LR
+  A[Ficha / Cargar más] --> B[GET movimientos con cursor]
+  B --> C[(stock_movements del producto)]
+  C --> D[Hasta 25 filas y cursor siguiente]
+  D --> A
+```
+
 ## Conciliación del saldo y unidades históricas
 
 La ficha de producto consulta `GET /api/products/{id}/reconciliation`. En el backend, `StockReconciliation` lee el saldo y suma el libro de movimientos en la misma vista de la base de datos. Para nuevas altas se guarda el saldo inicial conocido (cero en altas normales y en altas desde una factura). La ficha muestra **Stock conciliado** si saldo inicial + movimientos coincide con el saldo vigente, **Diferencia de stock** si no coincide, o **Conciliación no verificable** si falta el saldo inicial o hay unidades desconocidas o incompatibles. Es una comprobación contable, no un recuento físico; nunca corrige ni inventa cantidades.

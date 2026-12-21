@@ -59,7 +59,7 @@ class TestWorkspaceIntegrationTests {
         assertEquals(4, samples.size());
         for (var product : samples) {
             mvc.perform(demo(get("/api/products/"+product.get("id").asLong()+"/movements")))
-                .andExpect(status().isOk()).andExpect(jsonPath("$[0].movementType").isString());
+                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].movementType").isString());
         }
         var report = getJson(demo(get("/api/sales-reports"))).get(0);
         mvc.perform(admin(get("/api/sales-reports/"+report.get("id").asLong()+"/file")).param("barstockDemo", "1"))
