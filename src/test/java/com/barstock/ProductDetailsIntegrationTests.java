@@ -31,7 +31,7 @@ class ProductDetailsIntegrationTests {
             """;
         long id=json.readTree(mvc.perform(post("/api/products").with(csrf()).contentType(MediaType.APPLICATION_JSON).content(body))
             .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).get("id").asLong();
-        mvc.perform(get("/api/products/"+id+"/movements")).andExpect(status().isOk()).andExpect(content().json("{\"items\":[],\"nextCursor\":null}"));
+        mvc.perform(get("/api/products/"+id+"/movements")).andExpect(status().isOk()).andExpect(content().json("[]"));
         long supplier=json.readTree(mvc.perform(get("/api/suppliers")).andReturn().getResponse().getContentAsString()).get(0).get("id").asLong();
         mvc.perform(post("/api/invoices").with(csrf()).contentType(MediaType.APPLICATION_JSON).content("""
             {"invoiceNumber":"DETAILS-INVOICE","supplierId":%d,"items":[{"productId":%d,"quantity":2,"unitCost":50}]}
@@ -39,10 +39,10 @@ class ProductDetailsIntegrationTests {
         mvc.perform(post("/api/products/"+id+"/adjust").with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"quantity\":-1,\"reason\":\"Details consumption\"}"))
             .andExpect(status().isOk());
         mvc.perform(get("/api/products/"+id+"/movements")).andExpect(status().isOk())
-            .andExpect(jsonPath("$.items.length()").value(2)).andExpect(jsonPath("$.items[0].movementType").value("ADJUSTMENT"))
-            .andExpect(jsonPath("$.items[0].quantityChange").value(-1)).andExpect(jsonPath("$.items[0].product").doesNotExist())
-            .andExpect(jsonPath("$.items[1].movementType").value("PURCHASE")).andExpect(jsonPath("$.items[1].quantityChange").value(60))
-            .andExpect(jsonPath("$.items[1].referenceType").value("INVOICE")).andExpect(jsonPath("$.items[1].referenceId").isNumber());
+            .andExpect(jsonPath("$.length()").value(2)).andExpect(jsonPath("$[0].movementType").value("ADJUSTMENT"))
+            .andExpect(jsonPath("$[0].quantityChange").value(-1)).andExpect(jsonPath("$[0].product").doesNotExist())
+            .andExpect(jsonPath("$[1].movementType").value("PURCHASE")).andExpect(jsonPath("$[1].quantityChange").value(60))
+            .andExpect(jsonPath("$[1].referenceType").value("INVOICE")).andExpect(jsonPath("$[1].referenceId").isNumber());
         mvc.perform(get("/api/products/999999/movements")).andExpect(status().isNotFound());
         mvc.perform(get("/products/"+id)).andExpect(status().isOk()).andExpect(forwardedUrl("/index.html"));
     }
@@ -90,7 +90,7 @@ class ProductDetailsIntegrationTests {
         assertNotEquals(later.getId(), observed.get(0));
         assertEquals(later.getId().longValue(), page(id, null).path("items").get(0).path("id").asLong());
 
-        mvc.perform(get("/api/products/{id}/movements", id).param("after", "malformed"))
+        mvc.perform(get("/api/products/{id}/movements/page", id).param("after", "malformed"))
                 .andExpect(status().isBadRequest());
     }
 
@@ -103,7 +103,7 @@ class ProductDetailsIntegrationTests {
     }
 
     private JsonNode page(long id, String cursor) throws Exception {
-        var request = get("/api/products/{id}/movements", id);
+        var request = get("/api/products/{id}/movements/page", id);
         if (cursor != null) request.param("after", cursor);
         var result = mvc.perform(request).andExpect(status().isOk()).andReturn();
         return json.readTree(result.getResponse().getContentAsString());

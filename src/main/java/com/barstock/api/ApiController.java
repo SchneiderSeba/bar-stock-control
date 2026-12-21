@@ -59,7 +59,15 @@ public class ApiController {
     @GetMapping("/products") public List<Product> listProducts() { return products.findAllByOrderByNameAsc(); }
     private static final int MOVEMENT_PAGE_SIZE = 25;
 
+    /** Legacy list contract. The product view uses the bounded /page endpoint. */
     @GetMapping("/products/{id}/movements")
+    public List<MovementView> productMovements(@PathVariable Long id) {
+        if (!products.existsById(id)) throw notFound("Product");
+        return movements.findAllByProductIdOrderByCreatedAtDescIdDesc(id).stream()
+                .map(MovementView::from).toList();
+    }
+
+    @GetMapping("/products/{id}/movements/page")
     public MovementPage productMovements(@PathVariable Long id, @RequestParam(required = false) String after) {
         if (!products.existsById(id)) throw notFound("Product");
         var page = PageRequest.of(0, MOVEMENT_PAGE_SIZE + 1);
@@ -70,9 +78,7 @@ public class ApiController {
             var cursor = MovementCursor.parse(after);
             results = movements.findOlder(id, cursor.time(), cursor.id(), page);
         }
-        var rows = results.stream().limit(MOVEMENT_PAGE_SIZE).map(m -> new MovementView(m.getId(),
-                m.getMovementType(), m.getQuantityChange(), m.getQuantityUnit(), m.getReferenceType(),
-                m.getReferenceId(), m.getReason(), m.getCreatedAt())).toList();
+        var rows = results.stream().limit(MOVEMENT_PAGE_SIZE).map(MovementView::from).toList();
         var last = results.size() > MOVEMENT_PAGE_SIZE ? rows.get(MOVEMENT_PAGE_SIZE - 1) : null;
         return new MovementPage(rows, last == null ? null : last.createdAt() + "|" + last.id());
     }
@@ -95,7 +101,14 @@ public class ApiController {
     }
 
     public record MovementPage(List<MovementView> items, String nextCursor) {}
-    public record MovementView(Long id,StockMovement.Type movementType,BigDecimal quantityChange,String quantityUnit,String referenceType,Long referenceId,String reason,java.time.Instant createdAt) {}
+    public record MovementView(Long id, StockMovement.Type movementType, BigDecimal quantityChange,
+                               String quantityUnit, String referenceType, Long referenceId, String reason, Instant createdAt) {
+        private static MovementView from(StockMovement movement) {
+            return new MovementView(movement.getId(), movement.getMovementType(), movement.getQuantityChange(),
+                    movement.getQuantityUnit(), movement.getReferenceType(), movement.getReferenceId(),
+                    movement.getReason(), movement.getCreatedAt());
+        }
+    }
     @GetMapping("/products/{id}/reconciliation")
     public StockReconciliation.Result reconcileStock(@PathVariable Long id) {
         return stockReconciliation.read(id);

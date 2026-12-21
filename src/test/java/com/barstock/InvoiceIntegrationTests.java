@@ -101,9 +101,9 @@ class InvoiceIntegrationTests {
         assertEquals(0, productById(productId).path("stock").decimalValue()
                 .compareTo(product.path("stock").decimalValue().add(litres)));
         mvc.perform(get("/api/products/{id}/movements", productId)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.items[0].referenceId").value(invoiceId))
-                .andExpect(jsonPath("$.items[0].movementType").value("PURCHASE"))
-                .andExpect(jsonPath("$.items[0].quantityChange").value(litres.doubleValue()));
+                .andExpect(jsonPath("$[0].referenceId").value(invoiceId))
+                .andExpect(jsonPath("$[0].movementType").value("PURCHASE"))
+                .andExpect(jsonPath("$[0].quantityChange").value(litres.doubleValue()));
     }
 
     @Test void invalidLaterLineRollsBackStockNewProductAndInvoice() throws Exception {

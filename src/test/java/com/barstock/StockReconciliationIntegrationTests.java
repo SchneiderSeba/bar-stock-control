@@ -44,9 +44,9 @@ class StockReconciliationIntegrationTests {
                 .andExpect(jsonPath("$.costPrice").value(120));
 
         mvc.perform(get("/api/products/{id}/movements", id)).andExpect(status().isOk())
-                .andExpect(jsonPath("$.items[0].quantityChange").value(-1.000001))
-                .andExpect(jsonPath("$.items[0].quantityUnit").value("L"))
-                .andExpect(jsonPath("$.items[1].quantityUnit").value("L"));
+                .andExpect(jsonPath("$[0].quantityChange").value(-1.000001))
+                .andExpect(jsonPath("$[0].quantityUnit").value("L"))
+                .andExpect(jsonPath("$[1].quantityUnit").value("L"));
         mvc.perform(get("/api/products/{id}/purchases", id)).andExpect(status().isOk())
                 .andExpect(jsonPath("$[0].unitCost").value(200))
                 .andExpect(jsonPath("$[1].unitCost").value(120));
@@ -79,7 +79,7 @@ class StockReconciliationIntegrationTests {
                 .andExpect(jsonPath("$.reason").value("MISSING_OPENING"))
                 .andExpect(jsonPath("$.expectedQuantity", nullValue()));
         mvc.perform(get("/api/products/{id}/movements", id))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.items[0].quantityUnit", nullValue()));
+                .andExpect(status().isOk()).andExpect(jsonPath("$[0].quantityUnit", nullValue()));
 
         long known = createProduct("RECON-UNKNOWN-MOVE");
         addLegacyMovement(known);
