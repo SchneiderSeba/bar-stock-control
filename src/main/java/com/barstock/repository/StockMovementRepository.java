@@ -1,11 +1,24 @@
 package com.barstock.repository;
 import com.barstock.model.StockMovement;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.List;
 public interface StockMovementRepository extends JpaRepository<StockMovement, Long> {
     java.util.List<StockMovement> findAllByProductIdOrderByCreatedAtDescIdDesc(Long productId);
+    List<StockMovement> findAllByProductIdOrderByCreatedAtDescIdDesc(Long productId, Pageable page);
+
+    @Query("""
+        select m from StockMovement m where m.product.id = :id
+            and (m.createdAt < :time or (m.createdAt = :time and m.id < :cursorId))
+        order by m.createdAt desc, m.id desc
+        """)
+    List<StockMovement> findOlder(@Param("id") long productId, @Param("time") Instant time,
+                                  @Param("cursorId") long cursorId, Pageable page);
+
     interface Balance {
         BigDecimal getQuantity();
         Long getUnknownUnits();

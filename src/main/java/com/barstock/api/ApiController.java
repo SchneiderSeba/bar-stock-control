@@ -9,6 +9,7 @@ import com.barstock.service.ProductCatalog;
 import jakarta.transaction.Transactional;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.MediaType;
 import org.springframework.web.multipart.MultipartFile;
@@ -20,6 +21,8 @@ import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 import java.math.BigDecimal;
 import java.time.LocalDate;
+import java.time.Instant;
+import java.time.format.DateTimeParseException;
 import java.util.List;
 import java.util.Map;
 
@@ -54,11 +57,58 @@ public class ApiController {
     @GetMapping("/health") public Map<String, String> health() { return Map.of("status", "ok"); }
 
     @GetMapping("/products") public List<Product> listProducts() { return products.findAllByOrderByNameAsc(); }
-    @GetMapping("/products/{id}/movements") public List<MovementView> productMovements(@PathVariable Long id) {
+    private static final int MOVEMENT_PAGE_SIZE = 25;
+
+    /** Legacy list contract. The product view uses the bounded /page endpoint. */
+    @GetMapping("/products/{id}/movements")
+    public List<MovementView> productMovements(@PathVariable Long id) {
         if (!products.existsById(id)) throw notFound("Product");
-        return movements.findAllByProductIdOrderByCreatedAtDescIdDesc(id).stream().map(m -> new MovementView(m.getId(),m.getMovementType(),m.getQuantityChange(),m.getQuantityUnit(),m.getReferenceType(),m.getReferenceId(),m.getReason(),m.getCreatedAt())).toList();
+        return movements.findAllByProductIdOrderByCreatedAtDescIdDesc(id).stream()
+                .map(MovementView::from).toList();
     }
-    public record MovementView(Long id,StockMovement.Type movementType,BigDecimal quantityChange,String quantityUnit,String referenceType,Long referenceId,String reason,java.time.Instant createdAt) {}
+
+    @GetMapping("/products/{id}/movements/page")
+    public MovementPage productMovements(@PathVariable Long id, @RequestParam(required = false) String after) {
+        if (!products.existsById(id)) throw notFound("Product");
+        var page = PageRequest.of(0, MOVEMENT_PAGE_SIZE + 1);
+        List<StockMovement> results;
+        if (after == null) {
+            results = movements.findAllByProductIdOrderByCreatedAtDescIdDesc(id, page);
+        } else {
+            var cursor = MovementCursor.parse(after);
+            results = movements.findOlder(id, cursor.time(), cursor.id(), page);
+        }
+        var rows = results.stream().limit(MOVEMENT_PAGE_SIZE).map(MovementView::from).toList();
+        var last = results.size() > MOVEMENT_PAGE_SIZE ? rows.get(MOVEMENT_PAGE_SIZE - 1) : null;
+        return new MovementPage(rows, last == null ? null : last.createdAt() + "|" + last.id());
+    }
+
+    private record MovementCursor(Instant time, long id) {
+        private static MovementCursor parse(String value) {
+            try {
+                var parts = value.length() <= 60 ? value.split("[|]", -1) : new String[0];
+                if (parts.length == 2) {
+                    var time = Instant.parse(parts[0]);
+                    var id = Long.parseLong(parts[1]);
+                    if (id > 0 && time.getEpochSecond() >= -62135596800L && time.getEpochSecond() < 253402300800L)
+                        return new MovementCursor(time, id);
+                }
+            } catch (DateTimeParseException | NumberFormatException ignored) {
+                // Invalid cursor.
+            }
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Cursor de movimientos inválido.");
+        }
+    }
+
+    public record MovementPage(List<MovementView> items, String nextCursor) {}
+    public record MovementView(Long id, StockMovement.Type movementType, BigDecimal quantityChange,
+                               String quantityUnit, String referenceType, Long referenceId, String reason, Instant createdAt) {
+        private static MovementView from(StockMovement movement) {
+            return new MovementView(movement.getId(), movement.getMovementType(), movement.getQuantityChange(),
+                    movement.getQuantityUnit(), movement.getReferenceType(), movement.getReferenceId(),
+                    movement.getReason(), movement.getCreatedAt());
+        }
+    }
     @GetMapping("/products/{id}/reconciliation")
     public StockReconciliation.Result reconcileStock(@PathVariable Long id) {
         return stockReconciliation.read(id);

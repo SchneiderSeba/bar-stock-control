@@ -29,3 +29,5 @@ export type ShiftEntry={id:number;employeeId:number;employeeName:string;day:stri
 export type TipWeek={cash:number;floorPool:number;kitchenPool:number;rounded:number;remainder:number}
 export type TipPeriodSummary={id:number;startDate:string;status:'DRAFT'|'CONFIRMED'|'PAID'}
 export type TipPeriod=TipPeriodSummary & {days:{day:string;cash:number}[];hours:{day:string;employeeId:number;hours:number}[];week1:TipWeek;week2:TipWeek;payouts:{employeeId:number;name:string;team:TipEmployee['team'];week1Hours:number;week2Hours:number;week1Exact:number;week2Exact:number;week1Cash:number;week2Cash:number}[];errors:string[];calculationVersion?:'precise-notes-v2'|'legacy-notes-v1';reconstructed?:boolean}
+
+export type StockMovementPage={items:StockMovement[];nextCursor:string|null}

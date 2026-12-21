@@ -335,7 +335,7 @@ Los nombres de productos en Dashboard, Stock, Productos, detalles de facturas y 
 
 La ficha muestra imagen, SKU interno, categoría, formato, estado, stock actual y mínimo, capacidad en ml, costo de compra, precio de venta, margen, valor del stock, ingresos y beneficio potenciales. Incluye todos los proveedores/SKU y sus datos de contacto, las compras en facturas y el historial de movimientos (compras, ventas, ajustes y mermas) ordenado del más reciente al más antiguo. Desde allí puedes editar el producto o ir a cargar una factura. Un ítem inexistente muestra un aviso con enlace al catálogo. La URL admite acceso directo y recarga.
 
-`GET /api/products/{id}/movements` devuelve únicamente los movimientos de ese producto y requiere sesión autenticada. El stock precargado de la demo puede no tener movimientos históricos; el historial comienza con operaciones registradas en la app.
+La ficha usa `GET /api/products/{id}/movements/page`, que devuelve páginas de hasta 25 movimientos del producto con `items` y `nextCursor`, y requiere sesión autenticada. Para avanzar, enviá `?after=<nextCursor>`; un cursor nulo indica el final. El endpoint original `/movements` conserva la lista por compatibilidad. El stock precargado de la demo puede no tener movimientos históricos; el historial comienza con operaciones registradas en la app.
 
 ## Reportes de ventas en CSV
 
