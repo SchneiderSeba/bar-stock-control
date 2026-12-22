@@ -62,7 +62,7 @@ jobs:
           POSTGRES_USER: postgres
           POSTGRES_PASSWORD: barstock_ci
         ports:
-          - 5432
+          - 5432:5432
         options: >-
           --health-cmd "pg_isready -U postgres -d barstock_ci"
           --health-interval 5s
@@ -70,10 +70,10 @@ jobs:
           --health-retries 10
     env:
       SPRING_PROFILES_ACTIVE: postgres
-      DATABASE_URL: jdbc:postgresql://127.0.0.1:${{ job.services.postgres.ports[5432] }}/barstock_ci
+      DATABASE_URL: jdbc:postgresql://127.0.0.1:5432/barstock_ci
       PGUSER: postgres
       PGPASSWORD: barstock_ci
-      BARSTOCK_REFERENCE_TEST_JDBC_URL: jdbc:postgresql://127.0.0.1:${{ job.services.postgres.ports[5432] }}/barstock_ci
+      BARSTOCK_REFERENCE_TEST_JDBC_URL: jdbc:postgresql://127.0.0.1:5432/barstock_ci
       BARSTOCK_REFERENCE_TEST_PGUSER: postgres
       BARSTOCK_REFERENCE_TEST_PGPASSWORD: barstock_ci
     steps:
