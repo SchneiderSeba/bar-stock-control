@@ -38,3 +38,14 @@ si fuera 0 h; un objetivo guardado de 0 h sí se compara con las horas programad
 Los empleados con tarifa 0 se consideran cubiertos. Si falta una tarifa en un
 turno con horas, el coste semanal se etiqueta como parcial. Sigue siendo una
 estimación a las tarifas registradas actualmente, no un coste histórico liquidado.
+
+## Carga parcial y recuperación
+
+Las cuatro fuentes (repartos, turnos, empleados y metas) cargan de forma
+independiente. Una fuente fallida se muestra como «No disponible», con su
+propio botón Reintentar, sin borrar datos ya confirmados de otras fuentes.
+Una lista vacía confirmada sí produce cero; una consulta fallida nunca lo
+hace. Las series de horas, coste y metas se dibujan solo con sus dependencias
+confirmadas: si faltan las tarifas, se mantienen las horas pero no se presenta
+un coste; si faltan las metas se mantienen horas y propinas sin inferir que no
+haya objetivos. Los datos de otro rango o de una petición anterior se ignoran.
