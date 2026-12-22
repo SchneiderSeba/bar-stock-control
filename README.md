@@ -402,6 +402,12 @@ npm run build
 
 Genera los archivos estáticos en `frontend/dist`. `npm run preview` solo previsualiza esa compilación: no reemplaza al backend ni configura el proxy de desarrollo. Para probar toda la app utiliza `npm run dev` con Spring Boot o el contenedor Docker.
 
+### Integración continua (GitHub Actions)
+
+El workflow [BarStock CI](.github/workflows/ci.yml) ejecuta tres comprobaciones independientes en cada PR hacia `main` y push a `main`: **Frontend** (Node 22, `npm ci`, pruebas y compilación), **Java / H2** (Java 17, `mvn verify`) y **Java / PostgreSQL** (Java 17, PostgreSQL 17 desechable, suite completa y pruebas de migraciones/bloqueos específicas de PostgreSQL, verificando que no se omitan). No usa bases, datos, credenciales ni secretos de Railway. Los jobs tienen límites de tiempo y permisos de solo lectura.
+
+Para exigir estos resultados antes de fusionar, una vez que haya una ejecución exitosa, configurar manualmente las reglas de protección de `main` en GitHub: exigir las comprobaciones **Frontend**, **Java / H2** y **Java / PostgreSQL** del workflow BarStock CI. El workflow por sí solo no activa la protección de rama ni cambia el Dockerfile o la configuración de producción.
+
 ## Railway y demo publicada
 
 Railway despliega la rama `main` usando el `Dockerfile`. El contenedor escucha en `PORT` y sirve frontend y backend juntos. Las variables del administrador se configuran en el servicio, con cookies Secure porque la URL usa HTTPS.
