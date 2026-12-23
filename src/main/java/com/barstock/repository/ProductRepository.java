@@ -9,6 +9,11 @@ import java.util.List;
 public interface ProductRepository extends JpaRepository<Product, Long> {
     List<Product> findAllByOrderByNameAsc();
     boolean existsBySku(String sku);
+
+    // Fetch only matching identifiers; never hydrate products, photos or supplier collections.
+    @Query("select p.sku from Product p where p.sku in :skus")
+    List<String> findExistingSkus(@Param("skus") java.util.Collection<String> skus);
+
     interface StockBalance {
         BigDecimal getStock();
         String getUnit();

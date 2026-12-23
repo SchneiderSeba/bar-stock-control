@@ -23,12 +23,15 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -97,6 +100,97 @@ class InventoryReadIntegrationTests {
         assertThat(options.body().at("/1/supplierSku").asText()).isEqualTo("PAGE-1");
         assertThat(options.sql()).hasSize(2).noneMatch(sql -> sql.contains("image_data"));
         assertThat(read("/api/products/page?page=-1").status()).isEqualTo(HttpStatus.BAD_REQUEST.value());
+    }
+
+    @Test
+    void bulkProductSkuLookupSelectsOnlyCandidateCodesFromLargePhotographedCatalog() throws Exception {
+        Supplier supplier = supplier("Bulk catalog lookup supplier");
+        long supplierId = supplier.getId();
+        for (int i = 0; i < 300; i++) {
+            Product product = product("BULK-PHOTO-" + i, "Catalog fixture", supplier);
+            product.setImageData(new byte[16 * 1024]);
+            product.setImageContentType("image/png");
+            product.setImageVersion("photo");
+            ProductSupplierSku code = new ProductSupplierSku();
+            code.setSupplier(supplier);
+            code.setSku("PHOTO-SUP-" + i);
+            product.replaceSupplierSkus(List.of(code));
+            em.persist(product);
+        }
+        em.flush();
+        em.clear();
+
+        // Existing exact case, including request whitespace, must be rejected.
+        var conflict = bulk(supplierId, item("BULK-NEW-1", "NEW-SUP-1"), item(" BULK-PHOTO-299 ", "NEW-SUP-2"));
+        assertThat(conflict.status()).isEqualTo(409);
+        assertCandidateOnlyLookup(conflict, 2);
+        assertThat(em.createQuery("select count(p) from Product p where p.sku = :sku", Long.class)
+                .setParameter("sku", "BULK-NEW-1").getSingleResult()).isZero();
+    }
+
+    @Test
+    void bulkProductSkuLookupPreservesCaseAndLeadingZeros() throws Exception {
+        Supplier supplier = supplier("Bulk case supplier");
+        long supplierId = supplier.getId();
+        em.persist(product("BULK-Case-001", "Stored mixed case", supplier));
+        em.flush();
+        em.clear();
+
+        var created = bulk(supplierId, item(" bulk-Case-001 ", " 00019 "), item("bulk-Case-1", "19"));
+        assertThat(created.status()).isEqualTo(201);
+        assertThat(created.body().at("/0/sku").asText()).isEqualTo("bulk-Case-001");
+        assertThat(created.body().at("/0/supplierSkus/0/sku").asText()).isEqualTo("00019");
+        assertThat(created.body().at("/1/sku").asText()).isEqualTo("bulk-Case-1");
+        assertThat(created.body().at("/1/supplierSkus/0/sku").asText()).isEqualTo("19");
+        assertCandidateOnlyLookup(created, 2);
+    }
+
+    @Test
+    void bulkProductSkuLookupRetainsDuplicateAndSupplierConflictValidation() throws Exception {
+        Supplier supplier = supplier("Bulk duplicate supplier");
+        long supplierId = supplier.getId();
+        Product existing = product("BULK-DUP-STORED", "Stored supplier code", supplier);
+        ProductSupplierSku code = new ProductSupplierSku();
+        code.setSupplier(supplier);
+        code.setSku("BULK-DUP-SUP");
+        existing.replaceSupplierSkus(List.of(code));
+        em.persist(existing);
+        em.flush();
+        em.clear();
+
+        assertThat(bulk(supplierId, item(" BULK-REPEAT ", "DUP-1"), item("BULK-REPEAT", "DUP-2")).status()).isEqualTo(400);
+        assertThat(bulk(supplierId, item("BULK-SUP-1", " DUP-SUP "), item("BULK-SUP-2", "DUP-SUP")).status()).isEqualTo(400);
+        assertThat(bulk(supplierId, item("BULK-SUP-3", " BULK-DUP-SUP ")).status()).isEqualTo(409);
+        assertThat(em.createQuery("select count(p) from Product p where p.sku in ('BULK-REPEAT', 'BULK-SUP-1', 'BULK-SUP-2', 'BULK-SUP-3')", Long.class)
+                .getSingleResult()).isZero();
+    }
+
+    private void assertCandidateOnlyLookup(Read response, int candidates) {
+        var reads = response.sql().stream().filter(sql -> sql.startsWith("select") && sql.contains(" from products ")).toList();
+        assertThat(reads).hasSize(1);
+        String query = reads.get(0);
+        assertThat(query).matches("select [\\w_]+\\.sku from products .* where .*\\.sku in *\\(.*\\)");
+        assertThat(query.chars().filter(c -> c == '?').count()).isEqualTo(candidates);
+        assertThat(response.sql()).noneMatch(sql -> sql.startsWith("select") && sql.contains("image_data"));
+    }
+
+    @SafeVarargs
+    private Read bulk(long supplierId, java.util.Map<String, Object>... lines) throws Exception {
+        String request = json.writeValueAsString(java.util.Map.of("supplierId", supplierId, "products", List.of(lines)));
+        SQL.set(new ArrayList<>());
+        try {
+            var response = mvc.perform(post("/api/products/bulk").with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content(request)).andReturn().getResponse();
+            JsonNode body = response.getContentAsByteArray().length == 0 ? json.nullNode() : json.readTree(response.getContentAsByteArray());
+            return new Read(response.getStatus(), body, List.copyOf(SQL.get()), response.getContentAsByteArray().length);
+        } finally {
+            SQL.remove();
+        }
+    }
+
+    private java.util.Map<String, Object> item(String sku, String supplierSku) {
+        return java.util.Map.of("sku", sku, "supplierSku", supplierSku, "name", "Bulk fixture", "category", "Fixture",
+                "unit", "bottle", "minimumStock", 0, "sellingPrice", 5);
     }
 
     @Test
