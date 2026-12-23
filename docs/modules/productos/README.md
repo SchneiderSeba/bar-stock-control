@@ -12,7 +12,11 @@
 flowchart LR
   A[Products: formulario] --> B[api.createProduct / updateProduct]
   B --> C[ApiController y ProductCatalog: validan formato y proveedores]
-  C --> D[(products)]
+  A --> BULK[POST /api/products/bulk]
+  BULK --> SKU[ProductRepository: coincidencias de SKU del lote]
+  SKU --> D[(products)]
+  BULK --> C
+  C --> D
   C --> E[(product_supplier_skus)]
   D --> F[GET products/page: campos escalares]
   E --> F
@@ -22,6 +26,8 @@ flowchart LR
 ```
 
 El SKU interno identifica un producto del catálogo. Cada asignación proveedor + SKU del proveedor se guarda en `ProductSupplierSku`; distintos SKU de proveedores pueden apuntar al mismo producto. Crear un producto deja stock y costo de compra en cero: las entradas se contabilizan al registrar facturas. Productos y Stock piden páginas de 25 filas a [`InventoryReadRepository`](../../../src/main/java/com/barstock/repository/InventoryReadRepository.java), ordenadas por nombre e ID y con navegación anterior/siguiente. La búsqueda se aplica en el servidor a todo el catálogo, incluidos los códigos y proveedores, sin traer sus colecciones; las columnas de texto, cantidades y precios se seleccionan de `products` sin leer bytes de foto. Los códigos se muestran en el detalle o el editor. Solo al abrir el detalle se consultan ese producto, sus movimientos y las líneas de compra filtradas por producto (no todas las facturas). La edición recarga la lista y el detalle sin modificar sus contratos de guardado. `GET /api/products/summary` sirve el catálogo escalar completo a pantallas que requieren todas las opciones.
+
+La carga masiva de hasta 100 productos en `POST /api/products/bulk` verifica los SKU internos mediante una sola consulta de los identificadores coincidentes del lote (proyección escalar `ProductRepository.findExistingSkus`), sin cargar el catálogo completo, fotos ni entidades de proveedores. Los códigos conservan sus mayúsculas y ceros iniciales; se mantienen el recorte de espacios de la carga, los errores por duplicados internos y del proveedor, las restricciones únicas de base de datos y la transacción completa. No cambia el formulario ni los contratos de la API. La validación no modifica las unidades ni los saldos de productos existentes.
 
 El formulario carga PNG/JPEG/WebP con `POST /api/products/{id}/image`, o borra la imagen con `DELETE` en esa ruta. `ApiController` guarda bytes, tipo MIME y versión de imagen en `Product`; `GET` sirve los bytes con sesión. La URL de [`productImage`](../../../frontend/src/api.ts) incorpora `imageVersion` para invalidar caché. Los kegs conservan tamaño de 20, 30 o 50 L; su stock y mínimo se expresan en litros, mientras costo y precio se expresan por keg. Editar el catálogo no crea un movimiento ni ajusta el stock.
 

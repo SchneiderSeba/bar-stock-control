@@ -118,7 +118,8 @@ public class ApiController {
     @PostMapping("/products/bulk") @ResponseStatus(HttpStatus.CREATED)
     @Transactional public List<Product> createProductsBulk(@Valid @RequestBody BulkProductInput input) {
         suppliers.findById(input.supplierId()).orElseThrow(() -> notFound("Supplier"));
-        java.util.Set<String> existingSkus=products.findAll().stream().map(Product::getSku).collect(java.util.stream.Collectors.toSet());
+        List<String> candidates = input.products().stream().map(line -> line.sku().trim()).distinct().toList();
+        java.util.Set<String> existingSkus = new java.util.HashSet<>(products.findExistingSkus(candidates));
         java.util.Set<String> batchSkus=new java.util.HashSet<>(),batchSupplierSkus=new java.util.HashSet<>();
         List<ProductInput> normalized=new java.util.ArrayList<>();
         for(BulkProductLineInput line:input.products()) {
