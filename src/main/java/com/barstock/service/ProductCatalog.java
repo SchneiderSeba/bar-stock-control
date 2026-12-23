@@ -13,6 +13,7 @@ import org.springframework.web.server.ResponseStatusException;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Objects;
 import java.util.Set;
 
 @Service
@@ -27,6 +28,11 @@ public class ProductCatalog {
 
     /** Configures a product and its supplier codes inside the caller's transaction. */
     public Product configure(Product product, ProductInput input) {
+        boolean creating = product.getId() == null;
+        if (!creating && !Objects.equals(product.getUnit(), input.unit())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "La unidad de medida solo se puede asignar al crear el producto. Para otro formato, crea un producto nuevo.");
+        }
         boolean keg = "keg".equalsIgnoreCase(input.unit().trim());
         if (keg && (input.kegSizeLitres() == null || !List.of(20, 30, 50).contains(input.kegSizeLitres()))) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Selecciona un keg de 50 L, 30 L o 20 L");
@@ -34,10 +40,10 @@ public class ProductCatalog {
         product.setSku(input.sku());
         product.setName(input.name());
         product.setCategory(input.category());
-        product.setUnit(keg ? "keg" : input.unit());
+        if (creating) product.setUnit(keg ? "keg" : input.unit());
         product.setKegSizeLitres(keg ? input.kegSizeLitres() : null);
         product.setVolumeMl(input.volumeMl());
-        if (product.getId() == null) product.recordStockOpening();
+        if (creating) product.recordStockOpening();
         product.setMinimumStock(input.minimumStock());
         product.setSellingPrice(input.sellingPrice());
         product.setActive(input.active());
