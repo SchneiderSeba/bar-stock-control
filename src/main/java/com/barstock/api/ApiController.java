@@ -221,7 +221,7 @@ public class ApiController {
             @NotNull @DecimalMin("0") BigDecimal minimumStock,@NotNull @DecimalMin("0") BigDecimal sellingPrice,
             Integer kegSizeLitres,@Min(1) Integer volumeMl) {}
     public record InvoiceLineInput(Long productId, @Valid NewInvoiceProductInput newProduct,
-            @NotNull @DecimalMin(value="0", inclusive=false) BigDecimal quantity,
-            @NotNull @DecimalMin("0") BigDecimal unitCost, @Size(max=50) String supplierSku) {}
+            @NotNull @DecimalMin(value="0", inclusive=false) @Digits(integer=9, fraction=3) BigDecimal quantity,
+            @NotNull @DecimalMin("0") @Digits(integer=10, fraction=2) BigDecimal unitCost, @Size(max=50) String supplierSku) {}
     public record InvoiceInput(@NotBlank String invoiceNumber, @NotNull Long supplierId, LocalDate invoiceDate, SupplierInvoice.Status status, String notes, @NotEmpty List<@Valid InvoiceLineInput> items) {}
 }

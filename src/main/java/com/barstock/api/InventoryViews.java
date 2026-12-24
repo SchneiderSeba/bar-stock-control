@@ -23,7 +23,8 @@ public final class InventoryViews {
                                 SupplierInvoice.Status status, BigDecimal total, long lineCount) {}
 
     public record InvoiceLine(Long id, Long productId, String name, String internalSku, String unit,
-                              Integer kegSizeLitres, String supplierSku, BigDecimal quantity, BigDecimal unitCost) {}
+                              Integer kegSizeLitres, String supplierSku, BigDecimal quantity, BigDecimal unitCost,
+                              BigDecimal lineTotal) {}
 
     public record Purchase(Long id, Long invoiceId, String invoiceNumber, LocalDate invoiceDate,
                            Long supplierId, String supplierName, String supplierSku, BigDecimal quantity,

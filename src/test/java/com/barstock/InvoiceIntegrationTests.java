@@ -133,6 +133,50 @@ class InvoiceIntegrationTests {
                 .anyMatch(i -> identifier.equals(i.path("invoiceNumber").asText())));
     }
 
+    @Test void roundEachPersistedLineBeforeSummingAndKeepStockPrecision() throws Exception {
+        JsonNode product = keg();
+        long productId = product.path("id").asLong();
+        String invoiceNumber = "ROUND-" + UUID.randomUUID();
+        String body = """
+            {"invoiceNumber":"%s","supplierId":%d,"items":[
+                {"productId":%d,"quantity":0.335,"unitCost":1.00},
+                {"productId":%d,"quantity":0.335,"unitCost":1.00}
+            ]}
+            """.formatted(invoiceNumber, supplierId(product), productId, productId);
+        JsonNode saved = json.readTree(mvc.perform(post("/api/invoices").with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content(body))
+                .andExpect(status().isCreated()).andExpect(jsonPath("$.total").value(0.68))
+                .andExpect(jsonPath("$.items[0].lineTotal").value(0.34))
+                .andReturn().getResponse().getContentAsString());
+        long id = saved.path("id").asLong();
+        mvc.perform(get("/api/invoices/{id}/lines", id)).andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].quantity").value(0.335))
+                .andExpect(jsonPath("$[0].lineTotal").value(0.34))
+                .andExpect(jsonPath("$[1].lineTotal").value(0.34));
+        JsonNode persisted = java.util.stream.StreamSupport.stream(getJson("/api/invoices").spliterator(), false)
+                .filter(i -> i.path("id").asLong() == id).findFirst().orElseThrow();
+        assertEquals(0.68, persisted.path("total").asDouble());
+        BigDecimal stockGain = new BigDecimal("0.670").multiply(BigDecimal.valueOf(product.path("kegSizeLitres").asInt()));
+        assertEquals(0, productById(productId).path("stock").decimalValue()
+                .compareTo(product.path("stock").decimalValue().add(stockGain)));
+    }
+
+    @Test void invalidPrecisionAndOverflowFailWithoutReceivingInventory() throws Exception {
+        JsonNode product = keg();
+        long id = product.path("id").asLong();
+        JsonNode movements = getJson("/api/products/" + id + "/movements");
+        for (String[] values : new String[][]{{"0.0001","1"},{"1","1.001"},{"999999999.999","9999999999.99"}}) {
+            String body = """
+                {"invoiceNumber":"%s","supplierId":%d,"items":[{"productId":%d,"quantity":%s,"unitCost":%s}]}
+                """.formatted(UUID.randomUUID(), supplierId(product), id, values[0], values[1]);
+            mvc.perform(post("/api/invoices").with(csrf()).contentType(MediaType.APPLICATION_JSON).content(body))
+                    .andExpect(status().isBadRequest());
+        }
+        assertEquals(product.path("stock"), productById(id).path("stock"));
+        assertEquals(product.path("costPrice"), productById(id).path("costPrice"));
+        assertEquals(movements, getJson("/api/products/" + id + "/movements"));
+    }
+
     private JsonNode keg() throws Exception {
         return java.util.stream.StreamSupport.stream(getJson("/api/products").spliterator(), false)
                 .filter(p -> "keg".equals(p.path("unit").asText()) && !p.path("supplierSkus").isEmpty())
