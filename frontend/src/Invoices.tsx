@@ -1,5 +1,6 @@
 import ProductLink from './ProductLink'
 import InvoiceLineEditor, { type InvoiceLine } from './InvoiceLineEditor'
+import InvoicePaymentDialog from './InvoicePaymentDialog'
 import {
   useEffect,
   useMemo,
@@ -48,7 +49,18 @@ export default function Invoices({
   reload: () => Promise<void>
 }) {
   const [open, setOpen] = useState(false)
-  const list=useInvoicePage(), invoices=list.result?.items??[]
+  const [settling,setSettling]=useState<InvoiceHeader>()
+  const emptyFilters={supplierId:'',status:'',q:'',from:'',to:''}
+  const [filters,setFilters]=useState(emptyFilters)
+  const [applied,setApplied]=useState(''),[filterError,setFilterError]=useState('')
+  const list=useInvoicePage(applied), invoices=list.result?.items??[]
+  function applyFilters(event:FormEvent<HTMLFormElement>){
+    event.preventDefault()
+    if(filters.from&&filters.to&&filters.from>filters.to){setFilterError('La fecha inicial debe ser anterior o igual a la final.');return}
+    const query=new URLSearchParams()
+    Object.entries(filters).forEach(([key,value])=>{if(value.trim())query.set(key,value.trim())})
+    setApplied(query.toString());setFilterError('')
+  }
   return (
     <>
       <div className="toolbar">
@@ -60,6 +72,15 @@ export default function Invoices({
           ＋ Cargar factura
         </button>
       </div>
+      <form className="form-grid invoice-filters" aria-label="Filtrar facturas" onSubmit={applyFilters}>
+        <label>Número de factura<input maxLength={255} value={filters.q} onChange={e=>setFilters({...filters,q:e.target.value})} placeholder="Buscar número"/></label>
+        <label>Proveedor<select value={filters.supplierId} onChange={e=>setFilters({...filters,supplierId:e.target.value})}><option value="">Todos</option>{suppliers.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label>
+        <label>Estado<select value={filters.status} onChange={e=>setFilters({...filters,status:e.target.value})}><option value="">Todos</option><option value="PENDING">Pendientes</option><option value="PAID">Pagadas</option><option value="OVERDUE">Vencidas</option></select></label>
+        <label>Desde<input type="date" value={filters.from} onChange={e=>setFilters({...filters,from:e.target.value})}/></label>
+        <label>Hasta<input type="date" value={filters.to} onChange={e=>setFilters({...filters,to:e.target.value})}/></label>
+        {filterError&&<p className="wide error" role="alert">{filterError}</p>}
+        <div className="wide form-actions"><button className="secondary" type="button" onClick={()=>{setFilters(emptyFilters);setApplied('');setFilterError('')}}>Limpiar filtros</button><button className="primary">Aplicar filtros</button></div>
+      </form>
       <div className="table-wrap">
         <table>
           <thead>
@@ -81,15 +102,20 @@ export default function Invoices({
                 <td>{i.supplierName}</td>
                 <td>{i.invoiceDate}</td>
                 <td><InvoiceDetails invoice={i}/></td>
-                <td>{i.status}</td>
+                <td>
+                  {i.status==='PAID'?<>{'Pagada'}{i.paymentDate?
+                    <details><summary>Pago: {i.paymentDate}</summary><small>Registrado por {i.paymentRecordedBy} el {i.paymentRecordedAt?new Date(i.paymentRecordedAt).toLocaleString('es-IE',{timeZone:'Europe/Dublin'}):'—'}{i.paymentReference&&<> · Ref. {i.paymentReference}</>}</small></details>:
+                    <small className="payment-history">Sin registro de pago</small>}</>:<>
+                    {i.status==='OVERDUE'?'Vencida':'Pendiente'} <button className="secondary" onClick={()=>setSettling(i)}>Registrar pago</button>
+                  </>}
+                </td>
                 <td>{euro.format(i.total)}</td>
               </tr>
             ))}
             {!invoices.length && !list.error && !list.loading && (
               <tr>
                 <td colSpan={6} className="empty">
-                  Sin facturas. Crea los ítems en Productos y registra la
-                  primera entrega.
+                  {applied?'No hay facturas que coincidan con los filtros.':'Sin facturas. Crea los ítems en Productos y registra la primera entrega.'}
                 </td>
               </tr>
             )}
@@ -97,6 +123,7 @@ export default function Invoices({
         </table>
       </div>
       <PageButtons page={list.page} loading={list.loading} hasNext={list.result?.hasNext??false} onPage={list.setPage}/>
+      {settling&&<InvoicePaymentDialog invoice={settling} onClose={()=>setSettling(undefined)} onDone={()=>{setSettling(undefined);list.refresh()}}/>}
       {open && (
         <InvoiceForm
           suppliers={suppliers}
@@ -478,12 +505,12 @@ function InvoiceForm({
               </select>
             </label>
             <label>
-              Estado
+              Estado al recibir
               <select name="status" disabled={busy}>
                 <option value="PENDING">Pendiente</option>
-                <option value="PAID">Pagada</option>
                 <option value="OVERDUE">Vencida</option>
               </select>
+              <small>Si ya fue pagada, registra el pago después de la recepción.</small>
             </label>
             {catalogPending&&<p className="wide" role="status">Cargando productos del proveedor…</p>}
             {catalogErrorMessage&&<p className="wide error" role="alert">{catalogErrorMessage} <button type="button" className="secondary" onClick={()=>refreshCatalog(value=>value+1)}>Reintentar catálogo</button></p>}

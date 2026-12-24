@@ -2,6 +2,8 @@ package com.barstock.api;
 
 import com.barstock.api.InventoryViews.*;
 import com.barstock.model.Product;
+import com.barstock.model.SupplierInvoice;
+import java.time.LocalDate;
 import com.barstock.repository.InventoryReadRepository;
 import com.barstock.repository.InvoiceRepository;
 import com.barstock.repository.ProductRepository;
@@ -51,8 +53,18 @@ public class InventoryReadController {
     }
 
     @GetMapping("/invoices/page")
-    public Page<InvoiceHeader> invoices(@RequestParam(defaultValue = "0") int page) {
-        return Page.from(reads.invoicePage(pagination(page)));
+    public Page<InvoiceHeader> invoices(@RequestParam(defaultValue = "0") int page,
+                                         @RequestParam(defaultValue = "0") long supplierId,
+                                         @RequestParam(required = false) SupplierInvoice.Status status,
+                                         @RequestParam(defaultValue = "") String q,
+                                         @RequestParam(required = false) LocalDate from,
+                                         @RequestParam(required = false) LocalDate to) {
+        LocalDate start = from == null ? LocalDate.of(1, 1, 1) : from;
+        LocalDate end = to == null ? LocalDate.of(9999, 12, 31) : to;
+        if (supplierId < 0 || q.length() > 255 || start.isAfter(end))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Filtros de factura inválidos");
+        return Page.from(reads.invoicePage(supplierId, status == null, status == null ? SupplierInvoice.Status.PENDING : status,
+                q.trim().toLowerCase(Locale.ROOT), start, end, pagination(page)));
     }
 
     @GetMapping("/invoices/{id}/lines")

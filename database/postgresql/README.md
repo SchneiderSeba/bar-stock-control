@@ -8,6 +8,8 @@ El perfil `postgres` usa el esquema habitual `public` y la zona de datos de prue
 - **V2:** unidades y saldos de apertura opcionales, fila de coordinación de períodos de propinas e índices de consulta. Los históricos sin evidencia conservan sus campos nuevos nulos.
 - **V3:** copia única e inequívoca de códigos proveedor/SKU y FK para nuevas referencias de recetas. Si quedan referencias históricas huérfanas, la FK queda pendiente de validación completa; no se borran ni reescriben ventas ni las recetas históricas.
 
+- **V4:** tabla aditiva de auditoría de liquidaciones de factura, una por factura. Sin retroactividad, no cambia importes ni stock ni inventa registros de pagos históricos. Con modo versionado desactivado se crea mediante el modelo JPA en cada esquema; no activar Flyway hasta repetir el ensayo de compatibilidad sobre copia.
+
 ## Preparación y activación en Railway
 
 1. Revisar una copia restaurada y anonimizada, aislada de la app pública, con [inventario de esquema](schema_inventory.sql) y [auditoría de referencias](audit_supplier_recipe_references.sql). Comparar las claves y unicidades, escalas, nulabilidad e índices con V1 y el modelo JPA. No adjuntar copias ni credenciales al repositorio.

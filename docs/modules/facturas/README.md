@@ -48,3 +48,21 @@ El costo vigente del producto sigue siendo el de la **última recepción registr
 ## Precisión monetaria
 
 Las nuevas recepciones validan cantidades con hasta 9 dígitos enteros y 3 decimales, y costes unitarios con hasta 10 enteros y 2 decimales (precisión de las columnas existentes). Cada subtotal se redondea una única vez al céntimo, `HALF_UP`, y el encabezado suma esos subtotales persistidos. Ejemplo: dos líneas de 0,335 × €1,00 son €0,34 + €0,34 = €0,68. Importes que excedan `numeric(14,2)` se rechazan con 400 y se revierte toda la recepción. No se redondea el stock a céntimos: conserva su precisión de 6 decimales y su conversión a litros. El coste unitario mantiene dos decimales. `invoiceMoney.ts` usa aritmética entera para mostrar la misma suma antes de confirmar; al abrir una factura, la API de líneas devuelve `lineTotal` persistido, sin recalcular el historial. No se reescriben facturas históricas ni se modifican las columnas de base de datos.
+
+## Liquidación y filtros
+
+En `/invoices` se filtra por proveedor, estado, número parcial (literal, sin distinguir mayúsculas) y rango inclusivo de fechas de factura. `GET /api/invoices/page?page=0&supplierId=…&status=…&q=…&from=…&to=…` conserva la página de 25 y orden fecha/ID descendente; los filtros se evalúan antes del límite y se reinicia la página cuando cambian. Sin parámetros, el listado sigue siendo compatible.
+
+Recepción y pago son operaciones separadas. En el formulario se registra la entrega como pendiente o vencida; para una factura ya pagada se usa luego «Registrar pago». [InvoicePaymentDialog](../../../frontend/src/InvoicePaymentDialog.tsx) exige fecha de liquidación, importe completo de encabezado mostrado y confirmación de pago real ya efectuado. La referencia es opcional; no se inicia transferencia bancaria. [InvoicePaymentController](../../../src/main/java/com/barstock/api/InvoicePaymentController.java) recibe `POST /api/invoices/{id}/payment` con `paymentDate`, `expectedTotal`, `reference` y `confirmed:true`. [InvoiceSettlement](../../../src/main/java/com/barstock/service/InvoiceSettlement.java) bloquea la factura, valida el importe y fecha no futura (Dublín), guarda un pago único y cambia a PAID en la misma transacción; no llama a la recepción ni modifica saldo, coste, líneas o movimientos. Un reintento idéntico devuelve el mismo pago; uno contradictorio devuelve 409. No se admiten pagos parciales ni reversión automatizada.
+
+La tabla `invoice_payments` conserva la fecha efectiva, fecha/hora de registro, identidad de sesión, referencia, importe de liquidación y estado de origen. El listado devuelve esos datos de auditoría con el encabezado sin cargar productos. Facturas que ya figuraban PAID sin registro conservan su estado y se muestran como «Sin registro de pago»; la compatibilidad del POST de recepción antiguo que acepta ese estado se mantiene, pero no se reconstruyen pagos ni fechas ficticias. La migración V4 es aditiva; Hibernate crea la tabla en los esquemas habitual y demo con el modo actual. El borrado demo elimina sus pagos antes de sus facturas.
+
+```mermaid
+flowchart LR
+  A[Filtros y página] --> B[GET invoices/page]
+  B --> C[(Facturas + pagos: proyección filtrada)]
+  D[Confirmar pago efectuado] --> E[POST invoices/id/payment]
+  E --> F[InvoiceSettlement: bloqueo y validación]
+  F --> G[(invoice_payments: auditoría única)]
+  F --> H[(supplier_invoices: PAID)]
+```
