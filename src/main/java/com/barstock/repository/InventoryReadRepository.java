@@ -2,6 +2,8 @@ package com.barstock.repository;
 
 import com.barstock.api.InventoryViews.*;
 import com.barstock.model.Product;
+import com.barstock.model.SupplierInvoice;
+import java.time.LocalDate;
 import java.util.List;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Slice;
@@ -36,11 +38,18 @@ public interface InventoryReadRepository extends Repository<Product, Long> {
 
     @Query("""
         select new com.barstock.api.InventoryViews$InvoiceHeader(i.id, i.invoiceNumber, i.supplier.name, i.invoiceDate,
-            i.status, i.total, (select count(line.id) from SupplierInvoiceItem line where line.invoice = i))
-        from SupplierInvoice i
+            i.status, i.total, (select count(line.id) from SupplierInvoiceItem line where line.invoice = i),
+            p.paymentDate, p.recordedAt, p.recordedBy, p.reference)
+        from SupplierInvoice i left join InvoicePayment p on p.invoice.id = i.id
+        where (:supplierId = 0 or i.supplier.id = :supplierId)
+          and (:allStatuses = true or i.status = :status)
+          and (:q = '' or locate(:q, lower(i.invoiceNumber)) > 0)
+          and i.invoiceDate between :fromDate and :toDate
         order by i.invoiceDate desc, i.id desc
         """)
-    Slice<InvoiceHeader> invoicePage(Pageable page);
+    Slice<InvoiceHeader> invoicePage(@Param("supplierId") long supplierId, @Param("allStatuses") boolean allStatuses,
+                                     @Param("status") SupplierInvoice.Status status, @Param("q") String query,
+                                     @Param("fromDate") LocalDate from, @Param("toDate") LocalDate to, Pageable page);
 
     @Query("""
         select new com.barstock.api.InventoryViews$InvoiceLine(l.id, l.product.id, l.product.name, l.product.sku,

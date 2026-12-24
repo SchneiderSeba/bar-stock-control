@@ -242,6 +242,49 @@ class InventoryReadIntegrationTests {
     }
 
     @Test
+    void invoiceFiltersApplyBeforePagingAndSearchTreatsPercentLiterally() throws Exception {
+        Supplier target = supplier("Filtered supplier");
+        Supplier other = supplier("Other filtered supplier");
+        var ids = new ArrayList<Long>();
+        for (int i = 0; i < 27; i++) {
+            SupplierInvoice invoice = new SupplierInvoice();
+            invoice.setSupplier(target);
+            invoice.setInvoiceDate(LocalDate.of(2088, 3, 10));
+            invoice.setInvoiceNumber("FILTER%ITEM-" + i);
+            invoice.setTotal(new BigDecimal("10.00"));
+            em.persist(invoice);
+            ids.add(invoice.getId());
+        }
+        // Newer unrelated invoices must not crowd out the 27 selected rows.
+        for (int i = 0; i < 28; i++) {
+            SupplierInvoice invoice = new SupplierInvoice();
+            invoice.setSupplier(i % 2 == 0 ? target : other);
+            invoice.setInvoiceDate(LocalDate.of(2088, 3, 11));
+            invoice.setInvoiceNumber("FILTERXITEM-" + i);
+            invoice.setStatus(SupplierInvoice.Status.PAID);
+            invoice.setTotal(new BigDecimal("20.00"));
+            em.persist(invoice);
+        }
+        em.flush();
+        em.clear();
+        String selected = "/api/invoices/page?supplierId=" + target.getId()
+                + "&status=PENDING&q=filter%25item&from=2088-03-10&to=2088-03-10";
+        Read first = read(selected);
+        assertThat(first.status()).isEqualTo(200);
+        assertThat(first.body().path("items").size()).isEqualTo(25);
+        assertThat(first.body().path("hasNext").asBoolean()).isTrue();
+        assertThat(first.body().at("/items/0/id").asLong()).isEqualTo(ids.get(26));
+        assertThat(first.sql()).hasSize(1);
+        Read last = read(selected + "&page=1");
+        assertThat(last.body().path("items").size()).isEqualTo(2);
+        assertThat(last.body().at("/items/0/id").asLong()).isEqualTo(ids.get(1));
+        assertThat(last.body().path("hasNext").asBoolean()).isFalse();
+        assertThat(read("/api/invoices/page?q=filter%25item").body().path("items").size()).isEqualTo(25);
+        assertThat(read("/api/invoices/page?supplierId=" + other.getId() + "&status=PENDING").body().path("items").size()).isZero();
+        assertThat(read("/api/invoices/page?from=2088-03-11&to=2088-03-10").status()).isEqualTo(400);
+    }
+
+    @Test
     @EnabledIfSystemProperty(named = "barstock.inventoryBenchmark", matches = "true")
     void measureLegacyVersusProjectedReadsWithTheSameFixtures() throws Exception {
         Supplier supplier = supplier("Catalog and invoice benchmark");

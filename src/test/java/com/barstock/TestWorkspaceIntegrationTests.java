@@ -66,6 +66,16 @@ class TestWorkspaceIntegrationTests {
             .andExpect(status().isOk()).andExpect(header().string("Cache-Control", containsString("no-store")));
         assertEquals(2, getJson(demo(get("/api/suppliers"))).size());
         assertEquals(2, getJson(demo(get("/api/invoices"))).size());
+        var pending = getJson(demo(get("/api/invoices/page").param("status", "PENDING"))).path("items").get(0);
+        mvc.perform(demo(post("/api/invoices/" + pending.path("id").asLong() + "/payment")).with(csrf())
+                .contentType("application/json").content("""
+                    {"paymentDate":"%s","expectedTotal":%s,"reference":"DEMO-ONLY","confirmed":true}
+                    """.formatted(LocalDate.now(ZoneId.of("Europe/Dublin")), pending.path("total").asText())))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.recordedBy").value("admin"));
+        assertEquals(2, getJson(demo(get("/api/invoices/page").param("status", "PAID"))).path("items").size());
+        assertEquals(samples, getJson(demo(get("/api/products"))));
+        assertEquals(realInventory, getJson(admin(get("/api/invoices"))));
+
         assertEquals(2, getJson(demo(get("/api/recipes"))).size());
         assertEquals(3, getJson(demo(get("/api/sales-reports"))).size());
         assertEquals(3, getJson(demo(get("/api/general/employees"))).size());

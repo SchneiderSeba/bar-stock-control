@@ -27,7 +27,8 @@ export const inventoryRead={
  productPage:(page:number,q:string,signal:AbortSignal)=>request<ListPage<ProductSummary>>('/products/page?'+new URLSearchParams({page:String(page),q}),{signal}),
  product:(id:number,signal?:AbortSignal)=>request<Product>(`/products/${id}`,{signal}),
  productPurchases:(id:number,signal:AbortSignal)=>request<ProductPurchase[]>(`/products/${id}/purchases`,{signal}),
- invoicePage:(page:number,signal:AbortSignal)=>request<ListPage<InvoiceHeader>>(`/invoices/page?page=${page}`,{signal}),
+ invoicePage:(page:number,filter:string,signal:AbortSignal)=>{const query=new URLSearchParams(filter);query.set('page',String(page));return request<ListPage<InvoiceHeader>>('/invoices/page?'+query,{signal})},
+ registerInvoicePayment:(id:number,body:{paymentDate:string;expectedTotal:number;reference:string;confirmed:boolean})=>request<{id:number}>(`/invoices/${id}/payment`,post(body)),
  invoiceLines:(id:number,signal:AbortSignal)=>request<InvoiceLineSummary[]>(`/invoices/${id}/lines`,{signal}),
  invoiceProducts:(supplier:number,signal:AbortSignal)=>request<InvoiceProductOption[]>(`/suppliers/${supplier}/invoice-products`,{signal}),
 }

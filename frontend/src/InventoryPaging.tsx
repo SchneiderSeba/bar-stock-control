@@ -25,9 +25,8 @@ function useListPage<T>(read:(page:number,filter:string,signal:AbortSignal)=>Pro
  return {page,setPage,result,error,loading,refresh:()=>setRevision(value=>value+1)}
 }
 
-const readInvoices=(page:number,_filter:string,signal:AbortSignal)=>inventoryRead.invoicePage(page,signal)
 export const useProductPage=(search?:string)=>useListPage(inventoryRead.productPage,search)
-export const useInvoicePage=()=>useListPage(readInvoices)
+export const useInvoicePage=(filter?:string)=>useListPage(inventoryRead.invoicePage,filter)
 
 export function PageButtons({page,hasNext,loading,onPage}:{page:number;hasNext:boolean;loading:boolean;onPage:(next:number)=>void}){
  return <nav className="form-actions" aria-label="Paginación">

@@ -117,3 +117,6 @@ code{font-size:12px;white-space:nowrap}
 .new-product-fields h4{grid-column:1/-1;margin:0;color:var(--accent)}
 @media(max-width:900px){.new-product-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.new-product-fields{grid-template-columns:1fr}}
+
+.invoice-filters{margin-bottom:16px}
+.payment-history{display:block;color:var(--muted)}
