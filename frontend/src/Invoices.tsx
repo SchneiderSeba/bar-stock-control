@@ -13,6 +13,7 @@ import type { OCR, ProgressInfo } from 'runonweb/ocr'
 import { api, inventoryRead } from './api'
 import { purchaseUnit } from './inventory'
 import { businessToday, euro } from './businessCalendar'
+import { invoiceTotalCents, centsToEuros, invoiceLineCents } from './invoiceMoney'
 import {
   parseInvoiceOcr,
   parseInvoiceOcrText,
@@ -131,6 +132,7 @@ function InvoiceDetails({invoice}:{invoice:InvoiceHeader}){
    {error?<p className="error" role="alert">{error} <button className="secondary" onClick={()=>retry(value=>value+1)}>Reintentar</button></p>:lines===undefined?<p role="status">Cargando líneas…</p>:lines.map(item=><p key={item.id}>
     {item.supplierSku||item.internalSku} · <ProductLink id={item.productId} name={item.name}/><br/>
     {item.quantity} {purchaseUnit(item)} × {euro.format(item.unitCost)}
+    {item.lineTotal!==undefined&&<> · {euro.format(item.lineTotal)}</>}
    </p>)}
   </>)}
  </details>
@@ -186,12 +188,11 @@ function InvoiceForm({
   },[supplierId,catalogRevision])
   const available=useMemo(()=>catalogReady?supplierCatalog?.available??[]:[],[catalogReady,supplierCatalog])
   const productsById=useMemo(()=>new Map(available.map(({product})=>[product.id,product])),[available])
-  const total = lines.reduce(
-    (sum, line) => sum + Number(line.quantity) * Number(line.unitCost),
-    0
-  )
-  const totalMismatch =
-    detectedTotal && Math.abs(Number(detectedTotal) - total) > 0.01
+  const cents = invoiceTotalCents(lines)
+  const total = cents === null ? null : centsToEuros(cents)
+  const detectedCents = invoiceLineCents('1', detectedTotal)
+  const totalMismatch = !!detectedTotal && cents !== null && detectedCents !== null && detectedCents !== cents
+  const totalText = total === null ? '—' : euro.format(total)
 
   useEffect(
     () => () => {
@@ -348,6 +349,10 @@ function InvoiceForm({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    if (cents === null) {
+      setError('Revisa las cantidades (hasta 3 decimales), precios (hasta 2) y el importe máximo.')
+      return
+    }
     const f = new FormData(event.currentTarget)
     setBusy(true)
     setError('')
@@ -554,7 +559,7 @@ function InvoiceForm({
                       <p className={`ocr-total ${totalMismatch ? 'warn' : ''}`}>
                         Total detectado:{' '}
                         <strong>{euro.format(Number(detectedTotal))}</strong> ·
-                        Total de líneas: <strong>{euro.format(total)}</strong>
+                        Total de líneas: <strong>{totalText}</strong>
                         {totalMismatch && (
                           <span>
                             Revisa cantidades y costos antes de guardar.
@@ -627,7 +632,7 @@ function InvoiceForm({
             <div
               className={`wide invoice-total ${totalMismatch ? 'warn' : ''}`}
             >
-              Total: <strong>{euro.format(total)}</strong>
+              Total: <strong>{totalText}</strong>
               {totalMismatch && (
                 <span>
                   El total detectado fue {euro.format(Number(detectedTotal))}
@@ -650,7 +655,7 @@ function InvoiceForm({
               >
                 Cancelar
               </button>
-              <button className="primary" disabled={busy || scanning || catalogPending}>
+              <button className="primary" disabled={busy || scanning || catalogPending || cents === null}>
                 {busy ? 'Registrando…' : 'Registrar factura e ingresar stock'}
               </button>
             </div>

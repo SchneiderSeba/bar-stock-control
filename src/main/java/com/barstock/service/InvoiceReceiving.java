@@ -65,12 +65,12 @@ public class InvoiceReceiving {
         invoice.setNotes(input.notes());
 
         List<ReceivedLine> received = new ArrayList<>();
-        BigDecimal total = BigDecimal.ZERO;
+        BigDecimal total = BigDecimal.ZERO.setScale(2);
         for (InvoiceLineInput inputLine : input.items()) {
             ReceivedLine receivedLine = receiveLine(invoice, inputLine);
             received.add(receivedLine);
             invoice.getItems().add(receivedLine.item());
-            total = total.add(receivedLine.item().getLineTotal());
+            total = money(total.add(receivedLine.item().getLineTotal()));
         }
 
         invoice.setTotal(total);
@@ -103,8 +103,17 @@ public class InvoiceReceiving {
         item.setSupplierSku(supplierSku);
         item.setQuantity(line.quantity());
         item.setUnitCost(line.unitCost());
-        item.setLineTotal(line.quantity().multiply(line.unitCost()));
+        item.setLineTotal(money(line.quantity().multiply(line.unitCost())));
         return new ReceivedLine(item, received);
+    }
+
+    /** Round each persisted line before summing. Reject amounts outside numeric(14,2). */
+    private BigDecimal money(BigDecimal amount) {
+        BigDecimal value = amount.setScale(2, RoundingMode.HALF_UP);
+        if (value.precision() > 14) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "El importe supera el máximo de la factura");
+        }
+        return value;
     }
 
     private Product createProduct(Long supplierId, NewInvoiceProductInput input) {

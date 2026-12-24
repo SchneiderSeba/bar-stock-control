@@ -3,6 +3,7 @@ import { purchaseUnit } from './inventory'
 import type { InvoiceProduct } from './types'
 
 import { euro } from './businessCalendar'
+import { invoiceLineCents, centsToEuros } from './invoiceMoney'
 
 export type InvoiceLine = {
   key: number
@@ -48,6 +49,7 @@ export default function InvoiceLineEditor({
     ? Number(line.kegSizeLitres)
     : product?.kegSizeLitres
   const received = Number(line.quantity) * (unit === 'keg' ? kegSize || 50 : 1)
+  const subtotal = invoiceLineCents(line.quantity, line.unitCost)
   const needsReview = Boolean(
     line.ocrSource &&
       (!line.quantity || !line.unitCost || (line.ocrConfidence ?? 1) < 0.7)
@@ -105,6 +107,7 @@ export default function InvoiceLineEditor({
           aria-label={`Cantidad ${index + 1}`}
           type="number"
           min="0.001"
+          max="999999999.999"
           step="0.001"
           required
           value={line.quantity}
@@ -118,6 +121,7 @@ export default function InvoiceLineEditor({
           aria-label={`Costo ${index + 1}`}
           type="number"
           min="0"
+          max="9999999999.99"
           step="0.01"
           required
           value={line.unitCost}
@@ -268,7 +272,7 @@ export default function InvoiceLineEditor({
         <small className="wide">
           Entrada: {received.toLocaleString('es')}{' '}
           {unit === 'keg' ? 'L' : unit || 'unidades'} · Subtotal:{' '}
-          {euro.format(Number(line.quantity) * Number(line.unitCost))}
+          {subtotal === null ? '—' : euro.format(centsToEuros(subtotal))}
         </small>
       )}
     </div>

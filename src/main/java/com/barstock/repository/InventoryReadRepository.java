@@ -44,7 +44,7 @@ public interface InventoryReadRepository extends Repository<Product, Long> {
 
     @Query("""
         select new com.barstock.api.InventoryViews$InvoiceLine(l.id, l.product.id, l.product.name, l.product.sku,
-            l.product.unit, l.product.kegSizeLitres, l.supplierSku, l.quantity, l.unitCost)
+            l.product.unit, l.product.kegSizeLitres, l.supplierSku, l.quantity, l.unitCost, l.lineTotal)
         from SupplierInvoiceItem l where l.invoice.id = :id
         order by l.id
         """)
