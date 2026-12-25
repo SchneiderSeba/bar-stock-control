@@ -8,6 +8,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.util.List;
 public interface StockMovementRepository extends JpaRepository<StockMovement, Long> {
+    java.util.Optional<StockMovement> findByAdjustmentRequestId(String requestId);
     java.util.List<StockMovement> findAllByProductIdOrderByCreatedAtDescIdDesc(Long productId);
     List<StockMovement> findAllByProductIdOrderByCreatedAtDescIdDesc(Long productId, Pageable page);
 

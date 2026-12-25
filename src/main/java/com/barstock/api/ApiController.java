@@ -162,20 +162,75 @@ public class ApiController {
     @DeleteMapping("/products/{id}/image") public Product deleteImage(@PathVariable Long id) {
         Product p = product(id); p.setImageData(null); p.setImageContentType(null); p.setImageVersion(null); return products.save(p);
     }
+    /** Legacy clients keep their response contract; new clients use only the idempotent route. */
     @PostMapping("/products/{id}/adjust") @Transactional
     public Product adjustStock(@PathVariable Long id, @RequestBody StockAdjustment input) {
-        if (input.quantity() == null || input.quantity().signum() >= 0)
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Las entradas de stock deben registrarse mediante una factura. Para una salida, ingresa una cantidad negativa");
-        Product product = product(id);
-        BigDecimal quantity = input.quantity().setScale(6, java.math.RoundingMode.HALF_UP);
-        if (quantity.signum() == 0)
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La cantidad es demasiado pequeña para registrarse en stock");
+        Product product = lockedProduct(id);
+        applyAdjustment(product, normalizedQuantity(input.quantity(), HttpStatus.BAD_REQUEST),
+                normalizedReason(input.reason(), HttpStatus.BAD_REQUEST), null, null, HttpStatus.BAD_REQUEST);
+        return product;
+    }
+
+    public record AdjustmentReceipt(String requestId, Long movementId) {}
+
+    @PostMapping("/products/{id}/adjust/idempotent") @Transactional
+    public AdjustmentReceipt adjustStockIdempotently(@PathVariable Long id,
+            @Valid @RequestBody IdempotentStockAdjustment input, java.security.Principal principal) {
+        String actor = principal.getName();
+        if (!actor.equals(input.expectedActor()))
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "La cuenta de la operación no coincide con la sesión");
+        String requestId = input.requestId().toString();
+        BigDecimal quantity = normalizedQuantity(input.quantity(), HttpStatus.UNPROCESSABLE_ENTITY);
+        String reason = normalizedReason(input.reason(), HttpStatus.UNPROCESSABLE_ENTITY);
+        // Same-product attempts serialize before querying the existing movement. UUID uniqueness
+        // also rolls back concurrently reused IDs across products/actors in the same workspace.
+        Product product = lockedProduct(id);
+        var previous = movements.findByAdjustmentRequestId(requestId);
+        if (previous.isPresent()) {
+            StockMovement movement = previous.get();
+            if (!movement.getProduct().getId().equals(id) || !actor.equals(movement.getAdjustmentActor())
+                    || !reason.equals(movement.getReason()) || quantity.compareTo(movement.getQuantityChange()) != 0)
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "La referencia ya pertenece a otro ajuste");
+            return new AdjustmentReceipt(requestId, movement.getId());
+        }
+        try {
+            StockMovement movement = applyAdjustment(product, quantity, reason, requestId, actor, HttpStatus.UNPROCESSABLE_ENTITY);
+            return new AdjustmentReceipt(requestId, movement.getId());
+        } catch (org.springframework.dao.DataIntegrityViolationException collision) {
+            // A concurrent reuse across product locks cannot commit either its delta or movement.
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "No se pudo registrar la referencia del ajuste", collision);
+        }
+    }
+
+    private Product lockedProduct(Long id) {
+        products.lockStockBalance(id).orElseThrow(() -> notFound("Product"));
+        return product(id);
+    }
+
+    private BigDecimal normalizedQuantity(BigDecimal raw, HttpStatus rejected) {
+        if (raw == null || raw.signum() >= 0)
+            throw new ResponseStatusException(rejected, "Las entradas de stock deben registrarse mediante una factura. Para una salida, ingresa una cantidad negativa");
+        BigDecimal quantity = raw.setScale(6, java.math.RoundingMode.HALF_UP);
+        if (quantity.signum() == 0 || quantity.precision() > 18)
+            throw new ResponseStatusException(rejected, "Cantidad fuera del rango permitido");
+        return quantity;
+    }
+
+    private String normalizedReason(String raw, HttpStatus rejected) {
+        if (raw == null || raw.isBlank() || raw.trim().length() > 255)
+            throw new ResponseStatusException(rejected, "Ingresa un motivo de hasta 255 caracteres");
+        return raw.trim();
+    }
+
+    private StockMovement applyAdjustment(Product product, BigDecimal quantity, String reason,
+            String requestId, String actor, HttpStatus rejected) {
         BigDecimal next = product.getStock().add(quantity);
-        if (next.signum() < 0) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Stock cannot be negative");
+        if (next.signum() < 0) throw new ResponseStatusException(rejected, "Stock cannot be negative");
         product.setStock(next);
-        StockMovement movement = StockMovement.record(product, StockMovement.Type.ADJUSTMENT, quantity, input.reason());
-        movements.save(movement);
-        return products.save(product);
+        StockMovement movement = StockMovement.record(product, StockMovement.Type.ADJUSTMENT, quantity, reason);
+        if (requestId != null) movement.identifyAdjustment(requestId, actor);
+        movements.saveAndFlush(movement);
+        return movement;
     }
 
     @GetMapping("/suppliers") public List<Supplier> listSuppliers() { return suppliers.findAllByOrderByNameAsc(); }
@@ -216,6 +271,8 @@ public class ApiController {
             Integer kegSizeLitres,@Min(1) Integer volumeMl) {}
     public record SupplierSkuInput(@NotNull Long supplierId,@NotBlank @Size(max=50) String sku) {}
     public record StockAdjustment(BigDecimal quantity, String reason) {}
+    public record IdempotentStockAdjustment(@NotNull UUID requestId, BigDecimal quantity, String reason,
+                                            @NotBlank @Size(max=180) String expectedActor) {}
     public record NewInvoiceProductInput(@NotBlank @Size(max=50) String sku,@NotBlank @Size(max=50) String supplierSku,
             @NotBlank @Size(max=140) String name,@NotBlank @Size(max=80) String category,@NotBlank @Size(max=30) String unit,
             @NotNull @DecimalMin("0") BigDecimal minimumStock,@NotNull @DecimalMin("0") BigDecimal sellingPrice,
