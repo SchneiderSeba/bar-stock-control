@@ -19,3 +19,17 @@ test('retry after a successful write only refreshes', async () => {
   assert.equal(writes, 1)
   assert.equal(reads, 2)
 })
+
+import {visibleRead,loadingRead,failedRead} from '../src/scopedReadState.ts'
+
+test('range change hides previous confirmed rows before and after the new load',()=>{
+ const december={key:'december',status:'ready',data:[{hours:8}]}
+ assert.deepEqual(visibleRead(december,'january'),{key:'january',status:'loading'})
+ assert.equal(loadingRead(december,'january').data,undefined)
+ assert.equal(failedRead(december,'january','503').data,undefined)
+})
+test('same-range loading or failure retains last confirmed data; empty is not unavailable',()=>{
+ const ready={key:'range',status:'ready',data:[]}
+ assert.deepEqual(loadingRead(ready,'range'),{key:'range',status:'loading',data:[]})
+ assert.deepEqual(failedRead(ready,'range','503'),{key:'range',status:'error',data:[],error:'503'})
+})
