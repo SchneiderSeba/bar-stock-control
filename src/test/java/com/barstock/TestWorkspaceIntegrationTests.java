@@ -76,6 +76,20 @@ class TestWorkspaceIntegrationTests {
         assertEquals(samples, getJson(demo(get("/api/products"))));
         assertEquals(realInventory, getJson(admin(get("/api/invoices"))));
 
+        var demoProduct = java.util.stream.StreamSupport.stream(samples.spliterator(), false)
+                .filter(p -> p.path("stock").asDouble() >= 2).findFirst().orElseThrow();
+        long demoId=demoProduct.path("id").asLong();
+        String stockIntent = """
+            {"requestId":"%s","quantity":-2,"reason":"Demo adjustment","expectedActor":"admin"}
+            """.formatted(java.util.UUID.randomUUID());
+        var adjusted = getJson(demo(post("/api/products/"+demoId+"/adjust/idempotent")).with(csrf())
+            .contentType("application/json").content(stockIntent));
+        assertEquals(adjusted,getJson(demo(post("/api/products/"+demoId+"/adjust/idempotent")).with(csrf())
+            .contentType("application/json").content(stockIntent)));
+        var demoAfter = getJson(demo(get("/api/products/"+demoId)));
+        assertEquals(demoProduct.path("stock").asDouble()-2,demoAfter.path("stock").asDouble(),0);
+        assertEquals(real,getJson(admin(get("/api/products"))));
+
         assertEquals(2, getJson(demo(get("/api/recipes"))).size());
         assertEquals(3, getJson(demo(get("/api/sales-reports"))).size());
         assertEquals(3, getJson(demo(get("/api/general/employees"))).size());

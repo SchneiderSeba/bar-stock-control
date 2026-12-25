@@ -206,7 +206,7 @@ class SalesReportIntegrationTests {
         assertEquals("REJECTED",malformed.get("status").asText());assertEquals("2031-09-01",malformed.get("startDate").asText());assertEquals("2031-09-30",malformed.get("endDate").asText());
         JsonNode ready=upload(valid,"DAILY","2031-08-01");assertEquals("READY",ready.get("status").asText());
         assertEquals(2,ready.get("lines").get(1).get("stockDecrease").asDouble());
-        mvc.perform(post("/api/products/"+keg+"/adjust").with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"quantity\":-300}"))
+        mvc.perform(post("/api/products/"+keg+"/adjust").with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"quantity\":-300,\"reason\":\"Test adjustment\"}"))
             .andExpect(status().isOk());
         mvc.perform(post("/api/sales-reports/"+ready.get("id").asLong()+"/apply").with(csrf())).andExpect(status().isBadRequest());
         assertEquals(10,stock(bottle));

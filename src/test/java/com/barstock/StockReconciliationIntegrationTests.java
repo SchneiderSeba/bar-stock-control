@@ -39,7 +39,7 @@ class StockReconciliationIntegrationTests {
         receive(id, supplier, "RECON-NEWER-DATE", "2026-10-12", 200);
         receive(id, supplier, "RECON-OLDER-DATE", "2026-10-10", 120);
         mvc.perform(post("/api/products/{id}/adjust", id).with(csrf())
-                        .contentType(MediaType.APPLICATION_JSON).content("{\"quantity\":-1.0000005}"))
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"quantity\":-1.0000005,\"reason\":\"Test adjustment\"}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.stock").value(58.999999))
                 .andExpect(jsonPath("$.costPrice").value(120));
 

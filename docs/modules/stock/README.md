@@ -2,15 +2,18 @@
 
 ## Código
 
-La vista `/stock` está en [`Stock.tsx`](../../../frontend/src/Stock.tsx); las conversiones de presentación están en [`inventory.ts`](../../../frontend/src/inventory.ts). [`ApiController.java`](../../../src/main/java/com/barstock/api/ApiController.java) ofrece `POST /api/products/{id}/adjust` y `GET /api/products/{id}/movements`. [`InventoryReadController.java`](../../../src/main/java/com/barstock/api/InventoryReadController.java) expone `GET /api/products/page`. Persisten [`Product.java`](../../../src/main/java/com/barstock/model/Product.java) y [`StockMovement.java`](../../../src/main/java/com/barstock/model/StockMovement.java).
+La vista `/stock` está en [`Stock.tsx`](../../../frontend/src/Stock.tsx); las conversiones de presentación están en [`inventory.ts`](../../../frontend/src/inventory.ts). [`ApiController.java`](../../../src/main/java/com/barstock/api/ApiController.java) ofrece `POST /api/products/{id}/adjust/idempotent` y `GET /api/products/{id}/movements`. [`InventoryReadController.java`](../../../src/main/java/com/barstock/api/InventoryReadController.java) expone `GET /api/products/page`. Persisten [`Product.java`](../../../src/main/java/com/barstock/model/Product.java) y [`StockMovement.java`](../../../src/main/java/com/barstock/model/StockMovement.java).
 
 ## Flujo de un ajuste
 
 ```mermaid
 flowchart LR
-  A[Stock: cantidad y motivo] --> B[api.adjustStock]
-  B --> C[ApiController.adjustStock: transacción]
-  C --> D{Salida válida y saldo >= 0}
+  A[Stock: cantidad y motivo] --> B[Guardar UUID de intención y enviar]
+  B --> C[ApiController: transacción y bloqueo]
+  C --> I{UUID ya registrado}
+  I -- sí y coincide --> R[Confirmación original]
+  I -- no --> D{Salida válida y saldo >= 0}
+  I -- sí y distinto --> H[Error; sin cambios]
   D -- sí --> E[(products.stock)]
   D -- sí --> F[(stock_movements: ADJUSTMENT)]
   E --> G[Stock vuelve a leer products/page]
@@ -58,3 +61,27 @@ flowchart LR
   E --> F
   F --> G[Ficha: conciliado, diferencia o no verificable]
 ```
+
+## Confirmación de salidas manuales
+
+La vista usa exclusivamente `POST /api/products/{id}/adjust/idempotent` con
+UUID de intención, cantidad negativa, motivo y cuenta esperada. Antes del envío
+guarda la intención exacta en `sessionStorage`, separada por cuenta y área
+(real o de prueba). Si se pierde la respuesta, se cierra el formulario o se
+recarga la misma pestaña, se muestra el ajuste pendiente y solo se puede
+reenviar esa intención. Un HTTP 422 del endpoint identifica un rechazo sin
+movimiento; los errores no confirmados conservan la referencia. No se usa
+la ruta anterior como alternativa si el servidor aún no soporta la nueva.
+El navegador no conserva estos borradores si se elimina su almacenamiento.
+
+El backend comprueba la cuenta autenticada, bloquea la fila de producto y
+consulta el UUID en `stock_movements` del área seleccionada. Cantidad
+(redondeada a seis decimales) y motivo normalizado deben coincidir con
+producto y actor. Una repetición devuelve el ID original del movimiento
+aunque haya cambiado el saldo; no vuelve a descontar. Una nueva intención
+recibe otro UUID. Se exige motivo no vacío, hasta 255 caracteres, también
+en la ruta anterior (que conserva el contrato de respuesta pero no ofrece
+idempotencia). La migración opcional V5 agrega identidad de operación, actor
+e índice único sin modificar movimientos históricos. Hibernate actualiza la
+estructura cuando Flyway está deshabilitado. En el área de prueba estos
+datos viven en su propio esquema, junto al libro de movimientos.
