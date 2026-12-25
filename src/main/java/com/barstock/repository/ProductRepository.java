@@ -8,6 +8,11 @@ import java.util.Optional;
 import java.util.List;
 public interface ProductRepository extends JpaRepository<Product, Long> {
     List<Product> findAllByOrderByNameAsc();
+
+    // Lock just the balance row, not outer-joined supplier records; read the entity after locking.
+    @Query(value = "select id from products where id = :id for update", nativeQuery = true)
+    Optional<Long> lockStockBalance(@Param("id") Long id);
+
     boolean existsBySku(String sku);
 
     // Fetch only matching identifiers; never hydrate products, photos or supplier collections.

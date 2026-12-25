@@ -5,7 +5,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 
 @Entity
-@Table(name = "stock_movements")
+@Table(name = "stock_movements", uniqueConstraints = @UniqueConstraint(name = "uk_stock_adjustment_request", columnNames = "adjustment_request_id"))
 public class StockMovement {
     public enum Type { PURCHASE, SALE, ADJUSTMENT, WASTE }
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY) private Long id;
@@ -16,6 +16,8 @@ public class StockMovement {
     private String referenceType;
     private Long referenceId;
     private String reason;
+    @Column(length = 36) private String adjustmentRequestId;
+    @Column(length = 180) private String adjustmentActor;
     @Column(nullable = false) private Instant createdAt = Instant.now();
 
     public static StockMovement record(Product product, Type type, BigDecimal quantity, String reason) {
@@ -27,6 +29,13 @@ public class StockMovement {
         movement.reason = reason;
         return movement;
     }
+
+    public void identifyAdjustment(String requestId, String actor) {
+        this.adjustmentRequestId = requestId;
+        this.adjustmentActor = actor;
+    }
+    public String getAdjustmentRequestId() { return adjustmentRequestId; }
+    public String getAdjustmentActor() { return adjustmentActor; }
 
     public String getQuantityUnit() { return quantityUnit; }
     public Long getId() { return id; }

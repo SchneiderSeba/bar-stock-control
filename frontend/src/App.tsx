@@ -53,7 +53,7 @@ function Inventory({user,onLogout,themeToggle}:{user:User;onLogout:()=>void;them
    </header>
    <div className="workspace-content">
     {sandbox&&<div className="test-banner"><strong>Área de prueba · Datos ficticios</strong><button className="secondary" onClick={()=>switchWorkspace(false)}>Volver a datos reales</button></div>}
-    {testDataPage?(user.role==='ADMIN'?<TestData/>:<Navigate to="/" replace/>):general?<GeneralRoutes/>:<BarRoutes admin={user.role==='ADMIN'}/>}
+    {testDataPage?(user.role==='ADMIN'?<TestData/>:<Navigate to="/" replace/>):general?<GeneralRoutes/>:<BarRoutes user={user}/>}
    </div>
   </main>
  </div>
@@ -72,7 +72,8 @@ function GeneralRoutes(){
 const loadBarDashboard=()=>Promise.all([api.dashboard(),api.productSummaries()])
 const noRefresh=async()=>{}
 
-function BarRoutes({admin}:{admin:boolean}){
+function BarRoutes({user}:{user:User}){
+ const admin=user.role==='ADMIN'
  const {pathname}=useLocation()
  return <Routes>
   {admin&&<Route path="/users" element={<Users/>}/>}
@@ -80,7 +81,7 @@ function BarRoutes({admin}:{admin:boolean}){
   <Route path="/products" element={<BarData key="products" load={api.suppliers}>{(suppliers,reload)=><Products suppliers={suppliers} reload={reload}/>}</BarData>}/>
   <Route path="/products/:id" element={<BarData key={pathname} load={api.suppliers}>{(suppliers,reload)=><ProductDetails suppliers={suppliers} reload={reload}/>}</BarData>}/>
   <Route path="/recipes" element={<BarData key="recipes" load={api.productSummaries}>{products=><Recipes products={products}/>}</BarData>}/>
-  <Route path="/stock" element={<Stock reload={noRefresh}/>}/>
+  <Route path="/stock" element={<Stock reload={noRefresh} user={user}/>}/>
   <Route path="/suppliers" element={<BarData key="suppliers" load={api.suppliers}>{(suppliers,reload)=><Suppliers suppliers={suppliers} reload={reload}/>}</BarData>}/>
   <Route path="/sales-reports" element={<SalesReports/>}/>
   <Route path="/invoices" element={<BarData key="invoices" load={api.suppliers}>{(suppliers,reload)=><Invoices suppliers={suppliers} reload={reload}/>}</BarData>}/>
