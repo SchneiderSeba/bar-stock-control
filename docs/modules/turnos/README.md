@@ -41,7 +41,7 @@ El editor distingue rechazar la escritura de no poder refrescar el calendario.
 Si `PUT /api/general/shifts` falla, muestra el motivo en el editor, conserva
 empleado, fecha, horas y nota, y permite corregir y reenviar. Si el turno se
 guardó pero falla la recarga, el editor lo informa y **Reintentar actualización**
-repite solo los GET de turnos, empleados y objetivos, sin otro PUT.
+repite solo el GET de turnos, sin otro PUT.
 [`shiftSave.ts`](../../../frontend/src/shiftSave.ts) separa estos resultados.
 
 [`businessCalendar.ts`](../../../frontend/src/businessCalendar.ts) comparte el
@@ -52,3 +52,26 @@ tarifas de turnos con horas asignadas, se indica que el coste es parcial.
 ## Persistencia y consultas
 
 Se mantiene una entrada por empleado y fecha; no se incorpora fichaje ni se consideran los objetivos como horas trabajadas. El sector laboral y el equipo para repartir propinas siguen siendo conceptos separados. La migración optativa de PostgreSQL prepara un índice por fecha y empleado para las vistas por rango sin sustituir la unicidad por empleado y fecha. Ver el [procedimiento PostgreSQL](../../../database/postgresql/README.md).
+
+## Estado y recuperación de las consultas
+
+`useScopedRead.ts` mantiene resultados independientes de turnos, empleados y
+objetivos. Turnos y objetivos se asocian al rango exacto del calendario; al
+cambiar de mes no se reutilizan datos de otro rango. La cuenta cambia
+remontando la aplicación, y el espacio real/de prueba recarga el documento.
+Las respuestas antiguas se ignoran incluso si llegan después de una respuesta
+más reciente. Se conserva un resultado previo únicamente del mismo rango y
+se etiqueta «Últimos datos confirmados; actualización pendiente» mientras se
+recarga o falla.
+
+El calendario y las tarjetas no interpretan la falta de respuesta como cero
+horas ni coste cero: si faltan turnos u empleados, sus cifras correspondientes
+se muestran no disponibles. Un array vacío confirmado sí representa cero horas;
+una meta ausente no equivale a una meta de 0 h. Cada fuente tiene su propio
+botón de reintento sin descartar las otras respuestas válidas. Alta y edición de
+turnos requieren turnos y empleados confirmados; el guardado de objetivos
+requiere objetivos confirmados.
+
+Tras un PUT correcto de turnos se recarga solo turnos; tras cambiar un objetivo
+se recargan solo objetivos. Si esa consulta falla, el botón de recuperación no
+repite el PUT. No cambia la persistencia ni el calendario Europe/Dublin.
