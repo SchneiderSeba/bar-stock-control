@@ -64,8 +64,8 @@ export function createServer({ token, apiKey, from, enabled = false, sendFetch =
         to: [order.recipient], reply_to: [order.replyTo], subject: order.subject,
         html: order.html, text: 'Order #' + order.number + '\nSee attached order documents.',
         attachments: [
-          {filename: order.number + '-order.csv', content: order.csv, content_type:'text/csv'},
-          {filename: order.number + '-order.pdf', content: order.pdf, content_type:'application/pdf'}
+          {filename: order.number + '-order.csv', content: order.csv},
+          {filename: order.number + '-order.pdf', content: order.pdf}
         ]
       };
       attempted = true;
