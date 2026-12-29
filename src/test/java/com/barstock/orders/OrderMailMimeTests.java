@@ -35,7 +35,7 @@ class OrderMailMimeTests {
         byte[] csv="index,product_code\r\n0,SYNTHETIC\r\n".getBytes(StandardCharsets.UTF_8);
         byte[] pdf="%PDF-1.7 synthetic".getBytes(StandardCharsets.UTF_8);
         var snapshot=new PurchaseOrders.Snapshot("BS-00000000-0000-4000-8000-000000000001",1L,"Synthetic supplier","supplier@example.invalid",
-            LocalDate.of(2027,1,1),"Example venue","42","1 Example Street","1234","venue@example.invalid","test",List.of(),BigDecimal.ZERO);
+            LocalDate.of(2027,1,1),"Example venue","42","1 Example Street","1234","venue@example.invalid","test",List.of(),BigDecimal.ZERO,null);
         try {
             assertNull(mail.availabilityReason());assertEquals("sender@example.invalid",mail.defaultReplyTo());
             mail.send(snapshot,"<p>Order details</p>",csv,pdf);

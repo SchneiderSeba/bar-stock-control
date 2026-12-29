@@ -23,9 +23,10 @@ public class PurchaseOrderController {
         return orders.send(id.toString(),confirm.confirmed(),confirm.expectedRecipient(),user.getName());
     }
     @GetMapping("/{id}/documents/{format:pdf|csv}") public ResponseEntity<byte[]> document(@PathVariable UUID id,@PathVariable String format){
+        var doc=orders.document(id.toString(),format);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())
             .contentType(format.equals("pdf")?MediaType.APPLICATION_PDF:MediaType.parseMediaType("text/csv;charset=UTF-8"))
-            .header(HttpHeaders.CONTENT_DISPOSITION,"attachment; filename=\"BS-"+id.toString().toUpperCase(java.util.Locale.ROOT)+"-order."+format+"\"")
-            .body(orders.document(id.toString(),format));
+            .header(HttpHeaders.CONTENT_DISPOSITION,"attachment; filename=\""+doc.filename()+"\"")
+            .body(doc.content());
     }
 }

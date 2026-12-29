@@ -1,6 +1,6 @@
 import {useCallback,useEffect,useRef,useState,type ReactNode} from 'react'
 import {Navigate,Route,Routes,useLocation} from 'react-router-dom'
-import {api} from './api'
+import {api,locationsApi} from './api'
 import {AuthGate,Account,Users} from './Auth'
 import Dashboard from './Dashboard'
 import Stock from './Stock'
@@ -8,6 +8,7 @@ import Products from './Products'
 import Invoices from './Invoices'
 import Suppliers from './Suppliers'
 import PurchaseOrders from './PurchaseOrders'
+import Locations from './Locations'
 import SalesReports from './SalesReports'
 import Recipes from './Recipes'
 import ProductDetails from './ProductDetails'
@@ -42,7 +43,7 @@ function Inventory({user,onLogout,themeToggle}:{user:User;onLogout:()=>void;them
  const location=useLocation()
  const sandbox=user.role==='ADMIN'&&isTestWorkspace()
  const testDataPage=location.pathname==='/test-data'
- const title=location.pathname.startsWith('/products/')?'Detalle del producto':location.pathname==='/sales-reports'?'Reportes de ventas':location.pathname==='/recipes'?'Recetas':location.pathname==='/products'?'Productos':location.pathname==='/users'?'Usuarios':location.pathname==='/stock'?'Stock control':location.pathname==='/suppliers'?'Suppliers':location.pathname==='/invoices'?'Supplier invoices':location.pathname==='/purchase-orders'?'Pedidos a proveedores':'Dashboard'
+ const title=location.pathname.startsWith('/products/')?'Detalle del producto':location.pathname==='/sales-reports'?'Reportes de ventas':location.pathname==='/recipes'?'Recetas':location.pathname==='/products'?'Productos':location.pathname==='/users'?'Usuarios':location.pathname==='/stock'?'Stock control':location.pathname==='/suppliers'?'Suppliers':location.pathname==='/invoices'?'Supplier invoices':location.pathname==='/purchase-orders'?'Pedidos a proveedores':location.pathname==='/locations'?'Localización':'Dashboard'
  const general=location.pathname.startsWith('/general')
  const generalTitle=location.pathname==="/general/shifts"?"Turnos y horas":location.pathname.startsWith("/general/employees")?"Empleados":location.pathname==="/general/cash-tips"?"Cash Tip Payout":"Dashboard general"
  return <div className="app-shell">
@@ -77,6 +78,7 @@ function BarRoutes({user}:{user:User}){
  const admin=user.role==='ADMIN'
  const {pathname}=useLocation()
  return <Routes>
+  {admin&&<Route path="/locations" element={<BarData key="locations" load={locationsApi.list}>{(locations,reload)=><Locations locations={locations} reload={reload}/>}</BarData>}/>}
   {admin&&<Route path="/users" element={<Users/>}/>}
   <Route path="/" element={<BarData key="dashboard" load={loadBarDashboard}>{([data,products])=><Dashboard data={data} products={products}/>}</BarData>}/>
   <Route path="/products" element={<BarData key="products" load={api.suppliers}>{(suppliers,reload)=><Products suppliers={suppliers} reload={reload}/>}</BarData>}/>

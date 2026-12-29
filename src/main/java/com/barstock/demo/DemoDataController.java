@@ -37,11 +37,12 @@ public class DemoDataController {
     private static final List<String> TABLES = List.of(
         "tip_hours", "tip_day", "planned_shifts", "shift_entries", "tip_period", "tip_employee", "labor_targets",
         "sales_recipe_links", "sales_item_recipes", "sales_reports", "menu_recipes", "stock_movements",
-        "purchase_orders", "invoice_payments", "supplier_invoice_items", "supplier_invoices", "product_supplier_skus", "products", "suppliers", "app_users"
+        "purchase_orders", "bar_locations", "invoice_payments", "supplier_invoice_items", "supplier_invoices", "product_supplier_skus", "products", "suppliers", "app_users"
     );
     private final WorkspaceDataSource workspace;
     private final JdbcTemplate db;
     private final UserRepository users;
+    private final com.barstock.repository.BarLocationRepository locations;
     private final ApiController inventory;
     private final MenuRecipeController recipes;
     private final SalesReportController sales;
@@ -53,10 +54,11 @@ public class DemoDataController {
 
     public DemoDataController(WorkspaceDataSource workspace, JdbcTemplate db, UserRepository users, ApiController inventory,
             MenuRecipeController recipes, SalesReportController sales, GeneralLaborController labor,
-            ShiftController shifts, TipController tips, BusinessCalendar calendar, PlannedShiftController plannedShifts) {
+            ShiftController shifts, TipController tips, BusinessCalendar calendar, PlannedShiftController plannedShifts, com.barstock.repository.BarLocationRepository locations) {
         this.workspace = workspace;
         this.db = db;
         this.users = users;
+        this.locations = locations;
         this.inventory = inventory;
         this.recipes = recipes;
         this.sales = sales;
@@ -80,6 +82,8 @@ public class DemoDataController {
     public Status generate() throws Exception {
         workspace.requireDemo();
         if (status().generated()) return new Status(true);
+        locations.save(new com.barstock.model.BarLocation("Bar de prueba Centro", "1 Demo Street, Dublin"));
+        locations.save(new com.barstock.model.BarLocation("Bar de prueba Norte", "2 Demo Road, Dublin"));
         var today = calendar.today();
         var monday = calendar.weekStart(today);
 

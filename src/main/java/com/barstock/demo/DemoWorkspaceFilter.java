@@ -16,7 +16,7 @@ import java.util.regex.Pattern;
 public final class DemoWorkspaceFilter extends OncePerRequestFilter {
     private static final String CONTROL = "/api/admin/test-data";
     private static final Pattern BUSINESS_PATH = Pattern.compile(
-        "/api/(?:dashboard|products(?:/.*)?|suppliers(?:/.*)?|invoices(?:/.*)?|recipes(?:/.*)?|sales-reports(?:/.*)?|tips/.*|general/.*|purchase-orders(?:/.*)?|admin/users)");
+        "/api/(?:dashboard|products(?:/.*)?|suppliers(?:/.*)?|invoices(?:/.*)?|recipes(?:/.*)?|sales-reports(?:/.*)?|tips/.*|general/.*|purchase-orders(?:/.*)?|locations(?:/.*)?|admin/users)");
     private static final Pattern DIRECT_ASSET = Pattern.compile("/api/(?:products/\\d+/image|sales-reports/\\d+/file|purchase-orders/[a-f0-9-]+/documents/(?:pdf|csv))");
     private final WorkspaceDataSource dataSource;
 

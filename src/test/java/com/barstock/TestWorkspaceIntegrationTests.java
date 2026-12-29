@@ -48,6 +48,9 @@ class TestWorkspaceIntegrationTests {
         }
         var real = getJson(admin(get("/api/products")));
         var realInventory = getJson(admin(get("/api/invoices")));
+        mvc.perform(admin(post("/api/locations")).with(csrf()).contentType("application/json").content(
+            "{\"name\":\"Real test location\",\"address\":\"Real test address\"}")).andExpect(status().isCreated());
+        var realLocations=getJson(admin(get("/api/locations")));
         var realUsers = getJson(admin(get("/api/admin/users")));
         var realEmployees = getJson(admin(get("/api/general/employees")));
         var realStats = getJson(admin(get("/api/dashboard")));
@@ -65,6 +68,7 @@ class TestWorkspaceIntegrationTests {
         mvc.perform(admin(get("/api/sales-reports/"+report.get("id").asLong()+"/file")).param("barstockDemo", "1"))
             .andExpect(status().isOk()).andExpect(header().string("Cache-Control", containsString("no-store")));
         assertEquals(2, getJson(demo(get("/api/suppliers"))).size());
+        assertEquals(2, getJson(demo(get("/api/locations"))).size());
         assertEquals(2, getJson(demo(get("/api/invoices"))).size());
         var pending = getJson(demo(get("/api/invoices/page").param("status", "PENDING"))).path("items").get(0);
         mvc.perform(demo(post("/api/invoices/" + pending.path("id").asLong() + "/payment")).with(csrf())
@@ -112,7 +116,7 @@ class TestWorkspaceIntegrationTests {
           """)).andExpect(status().isCreated());
 
         mvc.perform(admin(delete(CONTROL)).with(csrf())).andExpect(status().isOk()).andExpect(jsonPath("$.generated").value(false));
-        for (var path : new String[]{"/api/products","/api/suppliers","/api/invoices","/api/recipes",
+        for (var path : new String[]{"/api/products","/api/suppliers","/api/invoices","/api/recipes","/api/locations",
                 "/api/sales-reports","/api/general/employees","/api/tips/periods","/api/tips/periods/summary","/api/admin/users"}) {
             assertEquals(0, getJson(demo(get(path))).size(), path);
         }
@@ -121,6 +125,7 @@ class TestWorkspaceIntegrationTests {
         assertEquals(realStats, getJson(admin(get("/api/dashboard"))));
         assertEquals(realUsers, getJson(admin(get("/api/admin/users"))));
         assertEquals(realEmployees, getJson(admin(get("/api/general/employees"))));
+        assertEquals(realLocations,getJson(admin(get("/api/locations"))));
         assertEquals(0, getJson(demo(get("/api/general/planned-shifts").param("startDate",start).param("endDate",end))).size());
         assertEquals(actualPlans, getJson(admin(get("/api/general/planned-shifts").param("startDate",start).param("endDate",end))));
         mvc.perform(admin(post(CONTROL)).with(csrf())).andExpect(status().isOk());

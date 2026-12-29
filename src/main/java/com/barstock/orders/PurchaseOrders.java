@@ -27,30 +27,35 @@ import java.util.stream.Stream;
 public class PurchaseOrders {
     public record Selection(@NotNull @Positive Long productId,@NotBlank @Size(max=255) String supplierSku,
             @NotNull @DecimalMin("0.001") @Digits(integer=6,fraction=3) BigDecimal quantity,
-            @NotNull @DecimalMin("0") @Digits(integer=8,fraction=2) BigDecimal unitPrice) {}
-    public record Input(@NotNull UUID requestId,@NotNull @Positive Long supplierId,@NotNull LocalDate deliveryDate,
-            @NotBlank @Size(max=120) String customerName,@Size(max=100) String customerNumber,
-            @NotBlank @Size(max=250) String deliveryAddress,@Size(max=60) String phone,
-            @NotBlank @Email @Size(max=180) String replyTo,@Size(max=1000) String comment,
+            @DecimalMin("0") @Digits(integer=8,fraction=2) BigDecimal unitPrice) {}
+    public record Input(@NotNull UUID requestId,@NotNull @Positive Long supplierId,@Positive Long locationId,@NotNull LocalDate deliveryDate,
+            @Size(max=120) String customerName,@Size(max=100) String customerNumber,
+            @Size(max=250) String deliveryAddress,@Size(max=60) String phone,
+            @Email @Size(max=180) String replyTo,@Size(max=1000) String comment,
             @NotEmpty @Size(max=100) List<@NotNull @Valid Selection> items) {}
     public record Line(Long productId,String sku,String name,BigDecimal quantity,String unit,BigDecimal unitPrice,BigDecimal total) {}
     public record Snapshot(String number,Long supplierId,String supplierName,String recipient,LocalDate deliveryDate,
             String customerName,String customerNumber,String deliveryAddress,String phone,String replyTo,String comment,
-            List<Line> lines,BigDecimal total) {}
+            List<Line> lines,BigDecimal total,Long locationId) {}
     public record StoredSummary(String id,Instant createdAt,String createdBy,PurchaseOrder.Status status,String snapshot) {}
     public record Summary(String id,Instant createdAt,String createdBy,PurchaseOrder.Status status,String number,
-            String supplierName,LocalDate deliveryDate,BigDecimal total) {}
+            String supplierName,LocalDate deliveryDate,BigDecimal total,String customerName,Long locationId) {}
     public record Page(List<Summary> items,boolean hasNext) {}
     public record Details(String id,Instant createdAt,String createdBy,PurchaseOrder.Status status,Instant sendStartedAt,
             Instant sentAt,String sentBy,Snapshot order,String subject,String disabledReason,String sendErrorCode) {}
     public record Settings(LocalDate today,String disabledReason,String defaultReplyTo) {}
     private record SendPackage(Snapshot snapshot,String html,byte[] csv,byte[] pdf) {}
-    private record Intent(Long supplierId,LocalDate deliveryDate,String customerName,String customerNumber,
+    private record Intent(Long supplierId,Long locationId,LocalDate deliveryDate,String customerNumber,
+            String phone,String replyTo,String comment,List<Selection> items) {}
+    // Legacy exact retries can recover stored orders but cannot create a new unregistered location.
+    private record LegacyIntent(Long supplierId,LocalDate deliveryDate,String customerName,String customerNumber,
             String deliveryAddress,String phone,String replyTo,String comment,List<Selection> items) {}
+    public record Document(String filename,byte[] content) {}
 
     @PersistenceContext private EntityManager entityManager;
     private final PurchaseOrderRepository orders;
     private final SupplierRepository suppliers;
+    private final BarLocationRepository locations;
     private final InventoryReadRepository inventory;
     private final WorkspaceDataSource workspace;
     private final BusinessCalendar calendar;
@@ -59,8 +64,8 @@ public class PurchaseOrders {
     private final TransactionTemplate tx;
 
     public PurchaseOrders(PurchaseOrderRepository orders,SupplierRepository suppliers,InventoryReadRepository inventory,
-            WorkspaceDataSource workspace,BusinessCalendar calendar,ObjectMapper json,OrderMail mail,TransactionTemplate tx) {
-        this.orders=orders;this.suppliers=suppliers;this.inventory=inventory;this.workspace=workspace;
+            WorkspaceDataSource workspace,BusinessCalendar calendar,ObjectMapper json,OrderMail mail,TransactionTemplate tx,BarLocationRepository locations) {
+        this.orders=orders;this.suppliers=suppliers;this.locations=locations;this.inventory=inventory;this.workspace=workspace;
         this.calendar=calendar;this.json=json;this.mail=mail;this.tx=tx;
     }
 
@@ -78,11 +83,21 @@ public class PurchaseOrders {
     }
 
     public Details create(Input input,String actor) {
-        var normalized=input.items().stream().map(s->new Selection(s.productId(),s.supplierSku(),s.quantity().stripTrailingZeros(),s.unitPrice().setScale(2)))
-            .sorted(Comparator.comparing(Selection::productId).thenComparing(Selection::supplierSku)).toList();
-        var intent=new Intent(input.supplierId(),input.deliveryDate(),cleanSingle(input.customerName()),cleanSingle(input.customerNumber()),
-            cleanSingle(input.deliveryAddress()),cleanSingle(input.phone()),cleanSingle(input.replyTo()),cleanComment(input.comment()),normalized);
         String id=input.requestId().toString();
+        if(input.locationId()==null){
+            var existing=orders.findById(id).orElseThrow(()->bad("Selecciona una localización registrada."));
+            if(input.items().stream().anyMatch(x->x.unitPrice()==null))throw bad("Selecciona una localización registrada.");
+            var legacyItems=input.items().stream().map(x->new Selection(x.productId(),x.supplierSku(),x.quantity().stripTrailingZeros(),x.unitPrice().setScale(2)))
+                .sorted(Comparator.comparing(Selection::productId).thenComparing(Selection::supplierSku)).toList();
+            var legacy=new LegacyIntent(input.supplierId(),input.deliveryDate(),cleanSingle(input.customerName()),cleanSingle(input.customerNumber()),
+                cleanSingle(input.deliveryAddress()),cleanSingle(input.phone()),cleanSingle(input.replyTo()),cleanComment(input.comment()),legacyItems);
+            return exact(existing,digest(write(legacy)),actor);
+        }
+        // Prices and client-supplied venue details are not part of a new purchase order.
+        var normalized=input.items().stream().map(s->new Selection(s.productId(),s.supplierSku(),s.quantity().stripTrailingZeros(),null))
+            .sorted(Comparator.comparing(Selection::productId).thenComparing(Selection::supplierSku)).toList();
+        var intent=new Intent(input.supplierId(),input.locationId(),input.deliveryDate(),cleanSingle(input.customerNumber()),
+            cleanSingle(input.phone()),cleanSingle(input.replyTo()),cleanComment(input.comment()),normalized);
         String hash=digest(write(intent));
         try {
             return tx.execute(ignored->{
@@ -92,8 +107,11 @@ public class PurchaseOrders {
                 old=orders.findById(id);
                 if(old.isPresent())return exact(old.get(),hash,actor);
                 if(intent.deliveryDate().isBefore(calendar.today()))throw bad("La entrega no puede ser anterior a hoy.");
-                if(intent.customerName().isBlank()||intent.deliveryAddress().isBlank()||!OrderMail.validEmail(intent.replyTo()))
-                    throw bad("Revisa los datos de contacto y entrega.");
+                var location=locations.lockById(intent.locationId()).orElseThrow(()->bad("La localización no está disponible."));
+                // Use the configured manager address, without hardcoding it or reading it from the browser.
+                String configured=workspace.isDemo()?"":mail.defaultReplyTo();
+                String replyTo=OrderMail.validEmail(configured)?configured:intent.replyTo();
+                if(!OrderMail.validEmail(replyTo))throw bad("Revisa el email de contacto del Bar Manager.");
                 if(!OrderMail.validEmail(supplier.getEmail()))throw bad("Configura un email válido para este proveedor antes de crear el pedido.");
                 var catalog=options(intent.supplierId());
                 var used=new HashSet<String>();
@@ -109,12 +127,10 @@ public class PurchaseOrders {
                         if(offer.kegSizeLitres()==null||offer.kegSizeLitres()<=0)throw bad("Configura la capacidad del barril antes de comprarlo.");
                         unit+=" ("+offer.kegSizeLitres()+" L)";
                     }
-                    var amount=item.quantity().multiply(item.unitPrice()).setScale(2,RoundingMode.HALF_UP);
-                    lines.add(new Line(offer.productId(),offer.supplierSku(),offer.name(),item.quantity(),unit,item.unitPrice(),amount));
+                    lines.add(new Line(offer.productId(),offer.supplierSku(),offer.name(),item.quantity(),unit,null,null));
                 }
-                var total=lines.stream().map(Line::total).reduce(BigDecimal.ZERO,BigDecimal::add);
-                var snapshot=new Snapshot("BS-"+id.toUpperCase(Locale.ROOT),supplier.getId(),supplier.getName(),supplier.getEmail(),intent.deliveryDate(),
-                    intent.customerName(),intent.customerNumber(),intent.deliveryAddress(),intent.phone(),intent.replyTo(),intent.comment(),List.copyOf(lines),total);
+                var snapshot=new Snapshot(location.reserveOrderNumber(),supplier.getId(),supplier.getName(),supplier.getEmail(),intent.deliveryDate(),
+                    location.getName(),intent.customerNumber(),location.getAddress(),intent.phone(),replyTo,intent.comment(),List.copyOf(lines),null,location.getId());
                 var documents=OrderDocuments.create(snapshot);
                 var saved=new PurchaseOrder(id,hash,actor,calendar.now(),write(snapshot),documents.html(),
                     documents.csv(),Base64.getEncoder().encodeToString(documents.pdf()));
@@ -134,11 +150,12 @@ public class PurchaseOrders {
         if(page<0||page>100000)throw bad("Página inválida.");
         var slice=orders.recent(PageRequest.of(page,25));
         return new Page(slice.getContent().stream().map(x->{var s=read(x.snapshot());
-            return new Summary(x.id(),x.createdAt(),x.createdBy(),x.status(),s.number(),s.supplierName(),s.deliveryDate(),s.total());}).toList(),slice.hasNext());
+            return new Summary(x.id(),x.createdAt(),x.createdBy(),x.status(),s.number(),s.supplierName(),s.deliveryDate(),s.total(),s.customerName(),s.locationId());}).toList(),slice.hasNext());
     }
-    public byte[] document(String id,String format) {
+    public Document document(String id,String format) {
         var o=find(id);
-        return switch(format){case "csv"->o.getCsv().getBytes(StandardCharsets.UTF_8);case "pdf"->Base64.getDecoder().decode(o.getPdf());default->throw notFound();};
+        var content=switch(format){case "csv"->o.getCsv().getBytes(StandardCharsets.UTF_8);case "pdf"->Base64.getDecoder().decode(o.getPdf());default->throw notFound();};
+        return new Document(read(o.getSnapshot()).number()+"-order."+format,content);
     }
 
     // The durable claim is committed BEFORE SMTP. There is deliberately no automatic retry
