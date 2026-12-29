@@ -109,6 +109,34 @@ class PurchaseOrdersIntegrationTests {
         mvc.perform(post("/api/purchase-orders/"+id+"/send").with(csrf()).contentType(MediaType.APPLICATION_JSON).content(confirm)).andExpect(jsonPath("$.status").value("UNCERTAIN"));
         verify(mail,times(1)).send(any(),anyString(),any(),any());
     }
+
+    @Test void concurrentSendClaimsExactlyOnce() throws Exception {
+        long a=supplier("Concurrent supplier A").get("id").asLong(),b=supplier("Concurrent supplier B").get("id").asLong();
+        long product=product(a,b,"PO-CONCURRENT");var input=request(a,product);line(input,product,"001-A","1","2");
+        String id=create(input).get("id").asText();
+        var entered=new java.util.concurrent.CountDownLatch(1);
+        var release=new java.util.concurrent.CountDownLatch(1);
+        doAnswer(invocation->{
+            entered.countDown();
+            if(!release.await(10,java.util.concurrent.TimeUnit.SECONDS))throw new IllegalStateException("Test timeout");
+            return null;
+        }).when(mail).send(any(),anyString(),any(),any());
+        var executor=java.util.concurrent.Executors.newFixedThreadPool(2);
+        String endpoint="/api/purchase-orders/"+id+"/send";
+        String confirm="{\"confirmed\":true,\"expectedRecipient\":\"supplier@example.invalid\"}";
+        try {
+            var first=executor.submit(()->mvc.perform(post(endpoint).with(user("orders-test@example.invalid").roles("ADMIN")).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content(confirm)).andExpect(jsonPath("$.status").value("SENT")));
+            assertTrue(entered.await(10,java.util.concurrent.TimeUnit.SECONDS),"First request did not claim SMTP");
+            var second=executor.submit(()->mvc.perform(post(endpoint).with(user("orders-test@example.invalid").roles("ADMIN")).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content(confirm)).andExpect(jsonPath("$.status").value("SENDING")));
+            second.get(10,java.util.concurrent.TimeUnit.SECONDS);
+            release.countDown();
+            first.get(10,java.util.concurrent.TimeUnit.SECONDS);
+            verify(mail,times(1)).send(any(),anyString(),any(),any());
+        } finally {release.countDown();executor.shutdownNow();}
+    }
+
     @Test void demoNeverAllowsSmtpEvenWhenEnabled()throws Exception{
         mvc.perform(get("/api/purchase-orders/settings").header("X-BarStock-Workspace","demo")).andExpect(status().isOk())
             .andExpect(jsonPath("$.disabledReason").value("Área de prueba: nunca se envían correos a proveedores."));

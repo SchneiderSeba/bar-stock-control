@@ -1,6 +1,7 @@
 package com.barstock.orders;
 
 import jakarta.mail.internet.InternetAddress;
+import jakarta.mail.internet.MimeMessage;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.core.io.ByteArrayResource;
 import org.springframework.mail.javamail.*;
@@ -36,6 +37,9 @@ public class OrderMail {
         properties.setProperty("mail.smtp.auth","true");properties.setProperty("mail.smtp.starttls.enable","true");
         properties.setProperty("mail.smtp.starttls.required","true");properties.setProperty("mail.smtp.ssl.checkserveridentity","true");
         properties.setProperty("mail.smtp.connectiontimeout","8000");properties.setProperty("mail.smtp.timeout","12000");properties.setProperty("mail.smtp.writetimeout","12000");
+        sender.send(buildMessage(sender,snapshot,html,csv,pdf));
+    }
+    MimeMessage buildMessage(JavaMailSenderImpl sender,PurchaseOrders.Snapshot snapshot,String html,byte[] csv,byte[] pdf) throws Exception {
         var message=sender.createMimeMessage();
         var mime=new MimeMessageHelper(message,true,StandardCharsets.UTF_8.name());
         mime.setFrom(from);mime.setTo(snapshot.recipient());mime.setReplyTo(snapshot.replyTo());
@@ -43,6 +47,6 @@ public class OrderMail {
         mime.setText("Order #"+snapshot.number()+"\nSee attached order documents.",html);
         mime.addAttachment(snapshot.number()+"-order.csv",new ByteArrayResource(csv),"text/csv");
         mime.addAttachment(snapshot.number()+"-order.pdf",new ByteArrayResource(pdf),"application/pdf");
-        sender.send(message);
+        return message;
     }
 }
