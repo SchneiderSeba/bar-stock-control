@@ -137,6 +137,26 @@ class PurchaseOrdersIntegrationTests {
         } finally {release.countDown();executor.shutdownNow();}
     }
 
+    @Test void emailOutageLeavesDraftAndExplicitPreSendRejectionIsRecoverable()throws Exception{
+        long a=supplier("Offline supplier A").get("id").asLong(),b=supplier("Offline supplier B").get("id").asLong();
+        long product=product(a,b,"PO-OFFLINE");var input=request(a,product);line(input,product,"001-A","1","2");
+        String id=create(input).get("id").asText();
+        String confirm="{\"confirmed\":true,\"expectedRecipient\":\"supplier@example.invalid\"}";
+        String endpoint="/api/purchase-orders/"+id+"/send";
+        when(mail.availabilityReason()).thenReturn("Servicio no disponible");
+        mvc.perform(post(endpoint).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(confirm)).andExpect(status().isServiceUnavailable());
+        mvc.perform(get("/api/purchase-orders/"+id)).andExpect(jsonPath("$.status").value("DRAFT"));
+        mvc.perform(get("/api/purchase-orders/"+id+"/documents/pdf")).andExpect(status().isOk());
+        verify(mail,never()).send(any(),anyString(),any(),any());
+        when(mail.availabilityReason()).thenReturn(null);
+        doThrow(new OrderMail.SendFailure("busy",true)).doNothing().when(mail).send(any(),anyString(),any(),any());
+        mvc.perform(post(endpoint).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(confirm))
+            .andExpect(jsonPath("$.status").value("DRAFT")).andExpect(jsonPath("$.sendErrorCode").value("busy"));
+        mvc.perform(post(endpoint).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(confirm))
+            .andExpect(jsonPath("$.status").value("SENT"));
+        verify(mail,times(2)).send(any(),anyString(),any(),any());
+    }
+
     @Test void demoNeverAllowsSmtpEvenWhenEnabled()throws Exception{
         mvc.perform(get("/api/purchase-orders/settings").header("X-BarStock-Workspace","demo")).andExpect(status().isOk())
             .andExpect(jsonPath("$.disabledReason").value("Área de prueba: nunca se envían correos a proveedores."));

@@ -42,8 +42,8 @@ public class PurchaseOrders {
             String supplierName,LocalDate deliveryDate,BigDecimal total) {}
     public record Page(List<Summary> items,boolean hasNext) {}
     public record Details(String id,Instant createdAt,String createdBy,PurchaseOrder.Status status,Instant sendStartedAt,
-            Instant sentAt,String sentBy,Snapshot order,String subject,String disabledReason) {}
-    public record Settings(LocalDate today,String disabledReason) {}
+            Instant sentAt,String sentBy,Snapshot order,String subject,String disabledReason,String sendErrorCode) {}
+    public record Settings(LocalDate today,String disabledReason,String defaultReplyTo) {}
     private record SendPackage(Snapshot snapshot,String html,byte[] csv,byte[] pdf) {}
     private record Intent(Long supplierId,LocalDate deliveryDate,String customerName,String customerNumber,
             String deliveryAddress,String phone,String replyTo,String comment,List<Selection> items) {}
@@ -67,7 +67,7 @@ public class PurchaseOrders {
     private String disabledReason(){
         return workspace.isDemo()?"Área de prueba: nunca se envían correos a proveedores.":mail.disabledReason();
     }
-    public Settings settings(){return new Settings(calendar.today(),disabledReason());}
+    public Settings settings(){return new Settings(calendar.today(),workspace.isDemo()?disabledReason():mail.availabilityReason(),workspace.isDemo()?"":mail.defaultReplyTo());}
     public List<InvoiceOption> catalog(Long supplierId){
         if(!suppliers.existsById(supplierId))throw notFound();
         return options(supplierId);
@@ -129,7 +129,7 @@ public class PurchaseOrders {
         }
     }
 
-    public Details get(String id){return details(find(id));}
+    public Details get(String id){var o=find(id);return details(o,o.getStatus()==PurchaseOrder.Status.DRAFT&&!workspace.isDemo()?mail.availabilityReason():disabledReason());}
     public Page list(int page){
         if(page<0||page>100000)throw bad("Página inválida.");
         var slice=orders.recent(PageRequest.of(page,25));
@@ -145,6 +145,14 @@ public class PurchaseOrders {
     // after a claim: SMTP may have accepted the message even if the response or JVM is lost.
     public Details send(String id,boolean confirmed,String expectedRecipient,String actor) {
         if(!confirmed)throw bad("Confirma el destinatario y los documentos antes del envío.");
+        // No network access while holding a database lock. Existing sends remain immutable.
+        var existing=find(id);
+        if(!Objects.equals(expectedRecipient,read(existing.getSnapshot()).recipient()))throw bad("El destinatario no coincide con la vista previa.");
+        if(existing.getStatus()!=PurchaseOrder.Status.DRAFT)return get(id);
+        if(!workspace.isDemo() && disabledReason()==null){
+            String unavailable=mail.availabilityReason();
+            if(unavailable!=null)throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,unavailable);
+        }
         var pkg=tx.execute(ignored->{
             var o=orders.lockById(id).orElseThrow(PurchaseOrders::notFound);
             var s=read(o.getSnapshot());
@@ -158,13 +166,16 @@ public class PurchaseOrders {
             return new SendPackage(s,o.getHtml(),o.getCsv().getBytes(StandardCharsets.UTF_8),Base64.getDecoder().decode(o.getPdf()));
         });
         if(pkg==null)return get(id);
-        boolean accepted=false;
+        boolean accepted=false, notAttempted=false;
+        String error=null;
         try {mail.send(pkg.snapshot(),pkg.html(),pkg.csv(),pkg.pdf());accepted=true;}
-        catch(Exception ex){ /* no logs of message contents, credentials or addresses */ }
-        final boolean sent=accepted;
+        catch(OrderMail.SendFailure ex){error=ex.code();notAttempted=ex.notAttempted();}
+        catch(Exception ex){error="transport_uncertain";}
+        final boolean sent=accepted, safe=notAttempted;final String code=error;
         return tx.execute(ignored->{
             var o=orders.lockById(id).orElseThrow(PurchaseOrders::notFound);
-            o.finishSend(sent,calendar.now());
+            if(safe)o.rejectBeforeSend(code);
+            else o.finishSend(sent,calendar.now(),code);
             return details(o);
         });
     }
@@ -174,10 +185,11 @@ public class PurchaseOrders {
             throw new ResponseStatusException(HttpStatus.CONFLICT,"El identificador corresponde a otro pedido.");
         return details(order);
     }
-    private Details details(PurchaseOrder o){
+    private Details details(PurchaseOrder o){return details(o,disabledReason());}
+    private Details details(PurchaseOrder o,String unavailable){
         var s=read(o.getSnapshot());
         return new Details(o.getId(),o.getCreatedAt(),o.getCreatedBy(),o.getStatus(),o.getSendStartedAt(),o.getSentAt(),o.getSentBy(),s,
-            "New order from "+s.customerName()+" (Order #"+s.number()+")",disabledReason());
+            "New order from "+s.customerName()+" (Order #"+s.number()+")",unavailable,o.getSendErrorCode());
     }
     private String write(Object o){try{return json.writeValueAsString(o);}catch(Exception ex){throw new IllegalStateException("Cannot serialize order snapshot",ex);}}
     private Snapshot read(String text){try{return json.readValue(text,Snapshot.class);}catch(Exception ex){throw new IllegalStateException("Invalid stored order snapshot",ex);}}

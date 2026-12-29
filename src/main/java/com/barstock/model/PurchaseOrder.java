@@ -16,6 +16,7 @@ public class PurchaseOrder {
     @Column(nullable=false,length=1048576) private String csv;
     @Column(nullable=false,length=2097152) private String pdf;
     @Enumerated(EnumType.STRING) @Column(nullable=false,length=16) private Status status;
+    @Column(length=40) private String sendErrorCode;
     private Instant sendStartedAt;
     private Instant sentAt;
     @Column(length=180) private String sentBy;
@@ -35,6 +36,8 @@ public class PurchaseOrder {
     public Instant getSendStartedAt(){return sendStartedAt;}
     public Instant getSentAt(){return sentAt;}
     public String getSentBy(){return sentBy;}
-    public void beginSend(String actor,Instant now){if(status!=Status.DRAFT)throw new IllegalStateException();status=Status.SENDING;sentBy=actor;sendStartedAt=now;}
-    public void finishSend(boolean confirmed,Instant now){if(status!=Status.SENDING)throw new IllegalStateException();status=confirmed?Status.SENT:Status.UNCERTAIN;if(confirmed)sentAt=now;}
+    public String getSendErrorCode(){return sendErrorCode;}
+    public void beginSend(String actor,Instant now){if(status!=Status.DRAFT)throw new IllegalStateException();status=Status.SENDING;sendErrorCode=null;sentBy=actor;sendStartedAt=now;}
+    public void finishSend(boolean confirmed,Instant now,String code){if(status!=Status.SENDING)throw new IllegalStateException();status=confirmed?Status.SENT:Status.UNCERTAIN;sendErrorCode=code;if(confirmed)sentAt=now;}
+    public void rejectBeforeSend(String code){if(status!=Status.SENDING)throw new IllegalStateException();status=Status.DRAFT;sendErrorCode=code;}
 }
