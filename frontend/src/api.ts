@@ -44,11 +44,11 @@ export const generalApi={shifts:(startDate:string,endDate:string)=>request<Shift
 export type PurchaseStatus='DRAFT'|'SENDING'|'SENT'|'UNCERTAIN'
 export type PurchaseLine={productId:number;sku:string;name:string;quantity:number;unit:string;unitPrice:number;total:number}
 export type PurchaseSnapshot={number:string;supplierId:number;supplierName:string;recipient:string;deliveryDate:string;customerName:string;customerNumber:string;deliveryAddress:string;phone:string;replyTo:string;comment:string;lines:PurchaseLine[];total:number}
-export type PurchaseDetails={id:string;createdAt:string;createdBy:string;status:PurchaseStatus;sendStartedAt:string|null;sentAt:string|null;sentBy:string|null;order:PurchaseSnapshot;subject:string;disabledReason:string|null}
+export type PurchaseDetails={id:string;createdAt:string;createdBy:string;status:PurchaseStatus;sendStartedAt:string|null;sentAt:string|null;sentBy:string|null;order:PurchaseSnapshot;subject:string;disabledReason:string|null;sendErrorCode?:string|null}
 export type PurchaseSummary={id:string;number:string;createdAt:string;createdBy:string;supplierName:string;deliveryDate:string;status:PurchaseStatus;total:number}
 export type PurchaseInput={requestId:string;supplierId:number;deliveryDate:string;customerName:string;customerNumber:string;deliveryAddress:string;phone:string;replyTo:string;comment:string;items:{productId:number;supplierSku:string;quantity:number;unitPrice:number}[]}
 export const purchaseOrdersApi={
- settings:()=>request<{today:string;disabledReason:string|null}>('/purchase-orders/settings'),
+ settings:()=>request<{today:string;disabledReason:string|null;defaultReplyTo?:string}>('/purchase-orders/settings'),
  list:(page:number)=>request<{items:PurchaseSummary[];hasNext:boolean}>('/purchase-orders?page='+page),
  catalog:(id:number,signal:AbortSignal)=>request<InvoiceProductOption[]>('/purchase-orders/catalog/'+id,{signal}),
  create:(input:PurchaseInput)=>request<PurchaseDetails>('/purchase-orders',post(input)),
