@@ -3,7 +3,7 @@ import type {InvoiceHeader,InvoiceLineSummary,InvoiceProductOption,ListPage,Prod
 export class ApiError extends Error {
  constructor(message:string, readonly status:number){super(message)}
 }
-async function request<T>(path:string,options:RequestInit={}):Promise<T>{
+export async function request<T>(path:string,options:RequestInit={}):Promise<T>{
  const headers=new Headers(options.headers)
  if(isTestWorkspace() && !path.startsWith('/auth/') && path!=='/admin/test-data') headers.set('X-BarStock-Workspace','demo')
  if(options.body && !(options.body instanceof FormData)) headers.set('Content-Type','application/json')

@@ -5,6 +5,7 @@ import com.barstock.api.GeneralLaborController;
 import com.barstock.api.MenuRecipeController;
 import com.barstock.api.SalesReportController;
 import com.barstock.api.ShiftController;
+import com.barstock.api.PlannedShiftController;
 import com.barstock.api.TipController;
 import com.barstock.model.AppUser;
 import com.barstock.model.LaborTarget;
@@ -34,7 +35,7 @@ public class DemoDataController {
     private static final String SAMPLE_USER = "equipo.demo@example.invalid";
     // Children before parents. No TRUNCATE, no CASCADE, no operation on the live schema.
     private static final List<String> TABLES = List.of(
-        "tip_hours", "tip_day", "shift_entries", "tip_period", "tip_employee", "labor_targets",
+        "tip_hours", "tip_day", "planned_shifts", "shift_entries", "tip_period", "tip_employee", "labor_targets",
         "sales_recipe_links", "sales_item_recipes", "sales_reports", "menu_recipes", "stock_movements",
         "invoice_payments", "supplier_invoice_items", "supplier_invoices", "product_supplier_skus", "products", "suppliers", "app_users"
     );
@@ -46,12 +47,13 @@ public class DemoDataController {
     private final SalesReportController sales;
     private final GeneralLaborController labor;
     private final ShiftController shifts;
+    private final PlannedShiftController plannedShifts;
     private final TipController tips;
     private final BusinessCalendar calendar;
 
     public DemoDataController(WorkspaceDataSource workspace, JdbcTemplate db, UserRepository users, ApiController inventory,
             MenuRecipeController recipes, SalesReportController sales, GeneralLaborController labor,
-            ShiftController shifts, TipController tips, BusinessCalendar calendar) {
+            ShiftController shifts, TipController tips, BusinessCalendar calendar, PlannedShiftController plannedShifts) {
         this.workspace = workspace;
         this.db = db;
         this.users = users;
@@ -60,6 +62,7 @@ public class DemoDataController {
         this.sales = sales;
         this.labor = labor;
         this.shifts = shifts;
+        this.plannedShifts = plannedShifts;
         this.tips = tips;
         this.calendar = calendar;
     }
@@ -107,6 +110,8 @@ public class DemoDataController {
         var period = tips.createPeriod(new TipController.PeriodInput(monday));
         for (int i = 0; i < 7; i++) {
             var date = monday.plusDays(i);
+            plannedShifts.create(new PlannedShiftController.Input(floor.getId(), date.atTime(17,0), date.plusDays(1).atTime(0,30), "Plan de prueba", null));
+            plannedShifts.create(new PlannedShiftController.Input(kitchen.getId(), date.atTime(12,0), date.atTime(18,0), "Plan de prueba", null));
             shifts.upsert(new ShiftController.Input(floor.getId(), date, money(i < 4 ? "7.5" : "5"), "Turno de prueba"));
             shifts.upsert(new ShiftController.Input(kitchen.getId(), date, money("6"), "Turno de prueba"));
             if (i < 5) shifts.upsert(new ShiftController.Input(manager.getId(), date, money("8"), "Turno de prueba"));

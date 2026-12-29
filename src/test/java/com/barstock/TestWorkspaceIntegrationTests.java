@@ -103,6 +103,8 @@ class TestWorkspaceIntegrationTests {
         var today = LocalDate.now(ZoneId.of("Europe/Dublin"));
         var start = today.minusDays(31).toString();
         var end = today.plusDays(7).toString();
+        var actualPlans = getJson(admin(get("/api/general/planned-shifts").param("startDate",start).param("endDate",end)));
+        assertEquals(14, getJson(demo(get("/api/general/planned-shifts").param("startDate",start).param("endDate",end))).size());
         assertEquals(19, getJson(demo(get("/api/general/shifts").param("startDate",start).param("endDate",end))).size());
         assertEquals(2, getJson(demo(get("/api/general/labor-targets").param("startDate",start).param("endDate",end))).size());
         mvc.perform(demo(post("/api/products")).with(csrf()).contentType("application/json").content("""
@@ -119,6 +121,8 @@ class TestWorkspaceIntegrationTests {
         assertEquals(realStats, getJson(admin(get("/api/dashboard"))));
         assertEquals(realUsers, getJson(admin(get("/api/admin/users"))));
         assertEquals(realEmployees, getJson(admin(get("/api/general/employees"))));
+        assertEquals(0, getJson(demo(get("/api/general/planned-shifts").param("startDate",start).param("endDate",end))).size());
+        assertEquals(actualPlans, getJson(admin(get("/api/general/planned-shifts").param("startDate",start).param("endDate",end))));
         mvc.perform(admin(post(CONTROL)).with(csrf())).andExpect(status().isOk());
         mvc.perform(admin(delete(CONTROL)).with(csrf())).andExpect(status().isOk());
     }
