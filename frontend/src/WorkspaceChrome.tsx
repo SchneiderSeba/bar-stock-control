@@ -8,6 +8,7 @@ const glyphs={
  stock:<><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M3 10h18M3 14h18M10 7.5h4"/></>,
  box:<><path d="m3 7 9-4 9 4v10l-9 4-9-4V7Z"/><path d="m3 7 9 4 9-4m-9 4v10M7.5 5l9 4"/></>,
  recipe:<><path d="M4 19V5a2 2 0 0 1 2-2h13v18H6a2 2 0 0 1 0-4h13M8 7h7m-7 4h7"/></>,
+ location:<><path d="M20 10c0 5-8 11-8 11S4 15 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></>,
  truck:<><path d="M3 5h11v12H3zM14 9h4l3 4v4h-7"/><circle cx="7" cy="18" r="2"/><circle cx="17" cy="18" r="2"/></>,
  invoice:<><path d="M5 3h10l4 4v14l-3-2-4 2-4-2-3 2V3Z"/><path d="M9 10h6m-6 4h6"/></>,
  chart:<><path d="M3 3v18h18M8 16v-4m5 4V8m5 8v-6"/></>,
@@ -48,6 +49,7 @@ export function ThemeToggle({theme,onToggle}:{theme:Theme;onToggle:()=>void}){
 function NavigationLinks({general,admin,onNavigate}:{general:boolean;admin:boolean;onNavigate?:()=>void}){
  const sections:Section[]=[...(general?generalSections:barSections)]
  if(admin&&!general){sections.splice(sections.findIndex(s=>s[0]==='/invoices'),0,['/purchase-orders','Pedidos','invoice']);sections.push(['/users','Usuarios','people'])}
+ if(admin)sections.push(['/locations','Localización','location'])
  if(admin)sections.push(['/test-data','Datos de prueba','test'])
  return <>
   <div className="nav-caption">Área de trabajo</div>

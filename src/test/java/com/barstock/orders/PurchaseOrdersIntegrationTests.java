@@ -27,6 +27,7 @@ class PurchaseOrdersIntegrationTests {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
     @Autowired BusinessCalendar calendar;
+    @Autowired com.barstock.repository.PurchaseOrderRepository orders;
     @MockitoBean OrderMail mail;
 
     private JsonNode supplier(String label)throws Exception{
@@ -42,10 +43,16 @@ class PurchaseOrdersIntegrationTests {
         return json.readTree(mvc.perform(post("/api/products").with(csrf()).contentType(MediaType.APPLICATION_JSON)
             .content(body)).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).get("id").asLong();
     }
-    private ObjectNode request(long supplier,long product){
+    private long location(String name,String address)throws Exception {
+        return json.readTree(mvc.perform(post("/api/locations").with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content(json.createObjectNode().put("name",name).put("address",address).toString()))
+            .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).path("id").asLong();
+    }
+    private ObjectNode request(long supplier,long product)throws Exception {
         return json.createObjectNode().put("requestId",UUID.randomUUID().toString()).put("supplierId",supplier)
-            .put("deliveryDate",calendar.today().plusDays(1).toString()).put("customerName","Example venue")
-            .put("customerNumber","007").put("deliveryAddress","1 Example Street").put("phone","1234")
+            .put("locationId",location("Example venue","1 Example Street"))
+            .put("deliveryDate",calendar.today().plusDays(1).toString()).put("customerName","Fake browser name")
+            .put("customerNumber","007").put("deliveryAddress","Fake browser address").put("phone","1234")
             .put("replyTo","venue@example.invalid").put("comment","=SUM(1,2) <img src=x>");
     }
     private void line(ObjectNode body,long product,String sku,String qty,String price){
@@ -53,7 +60,7 @@ class PurchaseOrdersIntegrationTests {
         items.addObject().put("productId",product).put("supplierSku",sku).put("quantity",new java.math.BigDecimal(qty)).put("unitPrice",new java.math.BigDecimal(price));
     }
     private JsonNode create(ObjectNode body)throws Exception{
-        return json.readTree(mvc.perform(post("/api/purchase-orders").with(csrf()).contentType(MediaType.APPLICATION_JSON)
+        return json.readTree(mvc.perform(post("/api/purchase-orders").with(user("orders-test@example.invalid").roles("ADMIN")).with(csrf()).contentType(MediaType.APPLICATION_JSON)
             .content(json.writeValueAsString(body))).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
     }
     @Test void orderSnapshotsEveryOfferAndDocumentsAndNeverChangesStockOrSendsTwice()throws Exception{
@@ -61,11 +68,30 @@ class PurchaseOrdersIntegrationTests {
         long product=product(a,b,"PO-SYNTHETIC");
         mvc.perform(get("/api/purchase-orders/catalog/"+a)).andExpect(status().isOk()).andExpect(jsonPath("$.length()").value(2));
         mvc.perform(get("/api/purchase-orders/catalog/"+a).with(user("ordinary").roles("USER"))).andExpect(status().isForbidden());
+        long secondProduct=json.readTree(mvc.perform(post("/api/products").with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content("""
+                {"sku":"PO-SYNTHETIC-SECOND","name":"Synthetic Tonic","category":"Drinks","unit":"bottle","minimumStock":0,"sellingPrice":4,"active":true,
+                "supplierSkus":[{"supplierId":%d,"sku":"TONIC"}]}
+                """.formatted(a))).andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).path("id").asLong();
+        when(mail.defaultReplyTo()).thenReturn("manager@example.invalid");
         var body=request(a,product);line(body,product,"001-A","2","10.25");line(body,product,"001-B","1","20.50");
+        body.withArray("items").addObject().put("productId",secondProduct).put("supplierSku","TONIC").put("quantity",3);
         var created=create(body);String id=created.get("id").asText();
         assertEquals("DRAFT",created.get("status").asText());
-        assertEquals(41,created.get("order").get("total").asDouble());
+        var order=created.path("order");assertTrue(order.path("total").isNull());assertEquals(3,order.path("lines").size());
+        assertEquals("Example venue",order.path("customerName").asText());assertEquals("1 Example Street",order.path("deliveryAddress").asText());
+        assertEquals("manager@example.invalid",order.path("replyTo").asText());
+        String number=order.path("number").asText();assertTrue(number.matches("PO[0-9A-Z]{4}[0-9]{6}[A-Z]"));assertEquals("000001",number.substring(6,12));
         assertEquals(id,create(body).get("id").asText());
+        mvc.perform(put("/api/locations/"+body.path("locationId").asLong()).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"name\":\"Changed venue\",\"address\":\"2 Changed Street\"}")).andExpect(status().isOk());
+        assertEquals(number,create(body).path("order").path("number").asText());
+        mvc.perform(get("/api/purchase-orders/"+id)).andExpect(jsonPath("$.order.customerName").value("Example venue")).andExpect(jsonPath("$.order.deliveryAddress").value("1 Example Street"));
+        var next=body.deepCopy();next.put("requestId",UUID.randomUUID().toString());
+        var nextOrder=create(next).path("order");
+        assertEquals("000002",nextOrder.path("number").asText().substring(6,12));assertEquals("Changed venue",nextOrder.path("customerName").asText());
+        var missing=body.deepCopy();missing.put("requestId",UUID.randomUUID().toString()).remove("locationId");
+        mvc.perform(post("/api/purchase-orders").with(csrf()).contentType(MediaType.APPLICATION_JSON).content(missing.toString())).andExpect(status().isBadRequest());
         var modified=body.deepCopy();modified.put("comment","Different");
         mvc.perform(post("/api/purchase-orders").with(csrf()).contentType(MediaType.APPLICATION_JSON).content(modified.toString())).andExpect(status().isConflict());
         var wrong=request(a,product);line(wrong,product,"OTHER","1","1");
@@ -80,8 +106,9 @@ class PurchaseOrdersIntegrationTests {
         assertTrue(csvText.startsWith("index,product_code,product_name,quantity,unit,unit_price,total_price,customer_number,order_number,customer_name,comments,requested_delivery_date,delivery_address,order_phone_number,reply_to"));
         assertTrue(csvText.contains("\"001-A\""));
         assertTrue(csvText.contains("\"001-B\""));
-        assertTrue(csvText.contains("'=SUM(1,2)"));
-        try(var doc=Loader.loadPDF(pdf)){String text=new PDFTextStripper().getText(doc);assertTrue(text.contains("001-A"));assertTrue(text.contains("001-B"));assertTrue(text.contains("41.00"));}
+        assertTrue(csvText.contains("'=SUM(1,2)"));assertTrue(csvText.contains("\"keg (30 L)\",\"\",\"\""));
+        assertTrue(csvText.contains("\"TONIC\""));assertFalse(csvText.contains("€"));
+        try(var doc=Loader.loadPDF(pdf)){String text=new PDFTextStripper().getText(doc);assertTrue(text.contains("001-A"));assertTrue(text.contains("001-B"));assertTrue(text.contains("TONIC"));assertTrue(text.contains("Example venue"));assertFalse(text.contains("Unit price"));assertFalse(text.contains("41.00"));}
         mvc.perform(put("/api/suppliers/"+a).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"name\":\"Changed supplier A\",\"email\":\"new@example.invalid\"}")).andExpect(status().isOk());
         mvc.perform(get("/api/purchase-orders/"+id)).andExpect(jsonPath("$.order.recipient").value("supplier@example.invalid"));
         String endpoint="/api/purchase-orders/"+id+"/send";
@@ -97,7 +124,29 @@ class PurchaseOrdersIntegrationTests {
         verify(mail,times(1)).send(any(),html.capture(),csvSent.capture(),pdfSent.capture());
         assertArrayEquals(csv,csvSent.getValue());assertArrayEquals(pdf,pdfSent.getValue());
         assertTrue(html.getValue().contains("&lt;img src=x&gt;"));assertFalse(html.getValue().contains("<img"));
+        assertTrue(html.getValue().contains(">Example venue</h1>"));assertTrue(html.getValue().contains("please contact the Bar Manager:"));
+        assertTrue(html.getValue().contains("manager@example.invalid"));assertFalse(html.getValue().contains("Unit price"));
+        mvc.perform(get("/api/purchase-orders/"+id+"/documents/pdf")).andExpect(header().string("Content-Disposition","attachment; filename=\""+number+"-order.pdf\""));
         mvc.perform(get("/api/products/"+product)).andExpect(jsonPath("$.stock").value(0));
+    }
+    record OldIntent(long supplierId,java.time.LocalDate deliveryDate,String customerName,String customerNumber,
+            String deliveryAddress,String phone,String replyTo,String comment,java.util.List<PurchaseOrders.Selection> items){}
+    @Test void historicalLegacyOrderStillRecoversAndReturnsOriginalBytes()throws Exception{
+        String id=UUID.randomUUID().toString();var date=calendar.today().plusDays(1);
+        var item=new PurchaseOrders.Selection(1L,"LEGACY-SKU",new java.math.BigDecimal("1"),new java.math.BigDecimal("4.25"));
+        var intent=new OldIntent(1L,date,"Original venue","","Original address","","venue@example.invalid","",java.util.List.of(item));
+        String hash=java.util.HexFormat.of().formatHex(java.security.MessageDigest.getInstance("SHA-256").digest(json.writeValueAsBytes(intent)));
+        var snapshot=new PurchaseOrders.Snapshot("BS-"+id.toUpperCase(java.util.Locale.ROOT),1L,"Legacy supplier","supplier@example.invalid",date,
+            "Original venue","","Original address","","venue@example.invalid","",
+            java.util.List.of(new PurchaseOrders.Line(1L,"LEGACY-SKU","Original item",java.math.BigDecimal.ONE,"each",new java.math.BigDecimal("4.25"),new java.math.BigDecimal("4.25"))),new java.math.BigDecimal("4.25"),null);
+        ObjectNode stored=json.valueToTree(snapshot);stored.remove("locationId");
+        var docs=OrderDocuments.create(snapshot);
+        orders.saveAndFlush(new com.barstock.model.PurchaseOrder(id,hash,"orders-test@example.invalid",calendar.now(),stored.toString(),docs.html(),docs.csv(),java.util.Base64.getEncoder().encodeToString(docs.pdf())));
+        var retry=json.valueToTree(intent);((ObjectNode)retry).put("requestId",id);
+        assertEquals(snapshot.number(),create((ObjectNode)retry).path("order").path("number").asText());
+        mvc.perform(get("/api/purchase-orders/"+id)).andExpect(jsonPath("$.order.total").value(4.25));
+        assertArrayEquals(docs.pdf(),mvc.perform(get("/api/purchase-orders/"+id+"/documents/pdf")).andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray());
+        assertEquals(docs.csv(),mvc.perform(get("/api/purchase-orders/"+id+"/documents/csv")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
     }
     @Test void uncertainDeliveryCannotBeRetried()throws Exception{
         long a=supplier("Uncertain supplier A").get("id").asLong(),b=supplier("Uncertain supplier B").get("id").asLong();
@@ -157,6 +206,27 @@ class PurchaseOrdersIntegrationTests {
         verify(mail,times(2)).send(any(),anyString(),any(),any());
     }
 
+    @Test void twoLocationsHaveIndependentSequencesAndAccessIsAdminOnly()throws Exception{
+        long a=supplier("Location supplier A").path("id").asLong(),b=supplier("Location supplier B").path("id").asLong();
+        long product=product(a,b,"PO-LOCATIONS");
+        var first=request(a,product);line(first,product,"001-A","1","2");
+        long locationId=first.path("locationId").asLong();
+        var second=request(b,product).put("locationId",locationId);line(second,product,"OTHER","1","2");
+        var other=request(a,product);line(other,product,"001-A","1","2");
+        var pool=java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            var f1=pool.submit(()->create(first).path("order").path("number").asText());
+            var f2=pool.submit(()->create(second).path("order").path("number").asText());
+            String n1=f1.get(15,java.util.concurrent.TimeUnit.SECONDS),n2=f2.get(15,java.util.concurrent.TimeUnit.SECONDS);
+            assertEquals(n1.substring(2,6),n2.substring(2,6));
+            assertEquals(java.util.Set.of("000001","000002"),java.util.Set.of(n1.substring(6,12),n2.substring(6,12)));
+            String n3=create(other).path("order").path("number").asText();
+            assertNotEquals(n1.substring(2,6),n3.substring(2,6));assertEquals("000001",n3.substring(6,12));
+        } finally {pool.shutdownNow();}
+        mvc.perform(get("/api/locations").with(user("ordinary").roles("USER"))).andExpect(status().isForbidden());
+        mvc.perform(post("/api/locations").with(user("ordinary").roles("USER")).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"name\":\"X\",\"address\":\"Y\"}")).andExpect(status().isForbidden());
+    }
     @Test void demoNeverAllowsSmtpEvenWhenEnabled()throws Exception{
         mvc.perform(get("/api/purchase-orders/settings").header("X-BarStock-Workspace","demo")).andExpect(status().isOk())
             .andExpect(jsonPath("$.disabledReason").value("Área de prueba: nunca se envían correos a proveedores."));

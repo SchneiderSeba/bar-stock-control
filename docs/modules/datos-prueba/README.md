@@ -42,3 +42,5 @@ Las liquidaciones de facturas usan la misma separación de esquemas y no transfi
 ## Pedidos de compra
 
 La sección [Pedidos](../pedidos/README.md) usa el almacén de prueba aislado; nunca envía correos en ese espacio. Limpiar datos ficticios elimina sus snapshots de pedidos; los pedidos reales no se modifican.
+
+Localización: la generación agrega dos sedes de ejemplo y la limpieza elimina únicamente `bar_locations` del esquema demo después de los pedidos de prueba. Los pedidos demo nunca envían correos.

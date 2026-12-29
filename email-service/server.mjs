@@ -2,7 +2,7 @@ import http from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 
-const ORDER = /^BS-[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$/;
+const ORDER = /^(?:BS-[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}|PO[0-9A-Z]{4}[0-9]{6}[A-Z])$/;
 const email = value => typeof value === 'string' && value.length <= 180 &&
   /^[^\s<>(),;"\\]+@[^\s<>(),;"\\]+\.[^\s<>(),;"\\]+$/.test(value);
 const b64 = value => typeof value === 'string' && value.length > 0 &&

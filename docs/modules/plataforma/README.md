@@ -47,3 +47,5 @@ El [workflow BarStock CI](../../../.github/workflows/ci.yml) ejecuta las pruebas
 ## Pedidos de compra
 
 La sección administrativa [Pedidos a proveedores](../pedidos/README.md) es exclusiva para ADMIN, por tratarse de una acción de compra y contacto externo. El área de prueba permite la vista previa y las descargas, pero bloquea el envío real.
+
+La navegación ADMIN incluye Localización (`/locations`); su API `/api/locations` y Pedidos comparten el aislamiento real/demo. El registro de locales no implica segregación multi-empresa.

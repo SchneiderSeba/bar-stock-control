@@ -43,3 +43,14 @@ test('provider rejection and ambiguous network failure are reported; health rema
  r=await call('/send',order);assert.equal(r.status,502);assert.deepEqual(await r.json(),{code:'provider_uncertain',attempted:true});
  assert.equal((await call('/health')).status,200);
 });
+test('new PO references are accepted with exact filenames; legacy references remain supported',async t=>{
+ let sent=[];const call=await run(t,{sendFetch:async(url,options)=>{sent.push({key:options.headers['Idempotency-Key'],body:JSON.parse(options.body)});return new Response(JSON.stringify({id:'synthetic'}),{status:200})}});
+ const number='POI7LC000015U';
+ const newOrder={...order,number,subject:'New order from Example (Order #'+number+')'};
+ assert.equal((await call('/send',newOrder)).status,200);
+ assert.equal(sent[0].key,'barstock-order/'+number);
+ assert.deepEqual(sent[0].body.attachments.map(x=>x.filename),[number+'-order.csv',number+'-order.pdf']);
+ assert.equal((await call('/send',order)).status,200);
+ assert.equal((await call('/send',{...newOrder,number:'POI7LC15U'})).status,400);
+ assert.equal(sent.length,2);
+});
