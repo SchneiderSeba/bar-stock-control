@@ -1,0 +1,40 @@
+package com.barstock.model;
+
+import jakarta.persistence.*;
+import java.time.Instant;
+
+@Entity
+@Table(name="purchase_orders")
+public class PurchaseOrder {
+    public enum Status { DRAFT, SENDING, SENT, UNCERTAIN }
+    @Id @Column(length=36) private String id;
+    @Column(nullable=false,length=64) private String requestHash;
+    @Column(nullable=false,length=180) private String createdBy;
+    @Column(nullable=false) private Instant createdAt;
+    @Column(nullable=false,length=1048576) private String snapshot;
+    @Column(nullable=false,length=1048576) private String html;
+    @Column(nullable=false,length=1048576) private String csv;
+    @Column(nullable=false,length=2097152) private String pdf;
+    @Enumerated(EnumType.STRING) @Column(nullable=false,length=16) private Status status;
+    private Instant sendStartedAt;
+    private Instant sentAt;
+    @Column(length=180) private String sentBy;
+    protected PurchaseOrder() {}
+    public PurchaseOrder(String id, String hash, String actor, Instant now, String snapshot, String html, String csv, String pdf) {
+        this.id=id; requestHash=hash; createdBy=actor; createdAt=now; this.snapshot=snapshot;this.html=html;this.csv=csv;this.pdf=pdf;status=Status.DRAFT;
+    }
+    public String getId(){return id;}
+    public String getRequestHash(){return requestHash;}
+    public String getCreatedBy(){return createdBy;}
+    public Instant getCreatedAt(){return createdAt;}
+    public String getSnapshot(){return snapshot;}
+    public String getHtml(){return html;}
+    public String getCsv(){return csv;}
+    public String getPdf(){return pdf;}
+    public Status getStatus(){return status;}
+    public Instant getSendStartedAt(){return sendStartedAt;}
+    public Instant getSentAt(){return sentAt;}
+    public String getSentBy(){return sentBy;}
+    public void beginSend(String actor,Instant now){if(status!=Status.DRAFT)throw new IllegalStateException();status=Status.SENDING;sentBy=actor;sendStartedAt=now;}
+    public void finishSend(boolean confirmed,Instant now){if(status!=Status.SENDING)throw new IllegalStateException();status=confirmed?Status.SENT:Status.UNCERTAIN;if(confirmed)sentAt=now;}
+}

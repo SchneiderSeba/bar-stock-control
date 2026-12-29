@@ -81,4 +81,18 @@ public interface InventoryReadRepository extends Repository<Product, Long> {
         order by p.name, p.id
         """)
     List<InvoiceOption> legacyInvoiceOptions(@Param("id") Long supplierId);
+    @Query("""
+        select new com.barstock.api.InventoryViews$InvoiceOption(p.id, p.sku, p.name, p.unit, p.kegSizeLitres, link.sku)
+        from ProductSupplierSku link join link.product p where link.supplier.id = :id and p.active = true
+        order by p.name, p.id, link.id
+        """)
+    List<InvoiceOption> activeOrderOptions(@Param("id") Long supplierId);
+
+    @Query("""
+        select new com.barstock.api.InventoryViews$InvoiceOption(p.id, p.sku, p.name, p.unit, p.kegSizeLitres, p.sku)
+        from Product p where p.supplier.id = :id and p.active = true
+          and not exists (select 1 from ProductSupplierSku link where link.product = p)
+        order by p.name, p.id
+        """)
+    List<InvoiceOption> activeLegacyOrderOptions(@Param("id") Long supplierId);
 }

@@ -7,6 +7,7 @@ import Stock from './Stock'
 import Products from './Products'
 import Invoices from './Invoices'
 import Suppliers from './Suppliers'
+import PurchaseOrders from './PurchaseOrders'
 import SalesReports from './SalesReports'
 import Recipes from './Recipes'
 import ProductDetails from './ProductDetails'
@@ -41,7 +42,7 @@ function Inventory({user,onLogout,themeToggle}:{user:User;onLogout:()=>void;them
  const location=useLocation()
  const sandbox=user.role==='ADMIN'&&isTestWorkspace()
  const testDataPage=location.pathname==='/test-data'
- const title=location.pathname.startsWith('/products/')?'Detalle del producto':location.pathname==='/sales-reports'?'Reportes de ventas':location.pathname==='/recipes'?'Recetas':location.pathname==='/products'?'Productos':location.pathname==='/users'?'Usuarios':location.pathname==='/stock'?'Stock control':location.pathname==='/suppliers'?'Suppliers':location.pathname==='/invoices'?'Supplier invoices':'Dashboard'
+ const title=location.pathname.startsWith('/products/')?'Detalle del producto':location.pathname==='/sales-reports'?'Reportes de ventas':location.pathname==='/recipes'?'Recetas':location.pathname==='/products'?'Productos':location.pathname==='/users'?'Usuarios':location.pathname==='/stock'?'Stock control':location.pathname==='/suppliers'?'Suppliers':location.pathname==='/invoices'?'Supplier invoices':location.pathname==='/purchase-orders'?'Pedidos a proveedores':'Dashboard'
  const general=location.pathname.startsWith('/general')
  const generalTitle=location.pathname==="/general/shifts"?"Turnos y horas":location.pathname.startsWith("/general/employees")?"Empleados":location.pathname==="/general/cash-tips"?"Cash Tip Payout":"Dashboard general"
  return <div className="app-shell">
@@ -84,6 +85,7 @@ function BarRoutes({user}:{user:User}){
   <Route path="/stock" element={<Stock reload={noRefresh} user={user}/>}/>
   <Route path="/suppliers" element={<BarData key="suppliers" load={api.suppliers}>{(suppliers,reload)=><Suppliers suppliers={suppliers} reload={reload}/>}</BarData>}/>
   <Route path="/sales-reports" element={<SalesReports/>}/>
+  {admin&&<Route path="/purchase-orders" element={<BarData key="purchase-orders" load={api.suppliers}>{suppliers=><PurchaseOrders user={user} suppliers={suppliers}/>}</BarData>}/>}
   <Route path="/invoices" element={<BarData key="invoices" load={api.suppliers}>{(suppliers,reload)=><Invoices suppliers={suppliers} reload={reload}/>}</BarData>}/>
   <Route path="*" element={<Navigate to="/" replace/>}/>
  </Routes>

@@ -42,3 +42,8 @@ El modo optativo `BARSTOCK_VERSIONED_SCHEMA=true` usa Flyway y validación de Hi
 ## Integración continua
 
 El [workflow BarStock CI](../../../.github/workflows/ci.yml) ejecuta las pruebas y compilación del frontend, Maven con H2 y Maven contra PostgreSQL 17 desechable, sin conectarse a Railway. En PostgreSQL se exige además que las suites de referencia de migraciones y bloqueos se ejecuten sin omisiones. Los checks se administran desde GitHub, no desde la API ni las rutas de la aplicación. Ver [compilación y pruebas](../../../README.md#compilación-y-pruebas) para configurar posteriormente las comprobaciones requeridas antes de fusionar a `main`.
+
+
+## Pedidos de compra
+
+La sección administrativa [Pedidos a proveedores](../pedidos/README.md) es exclusiva para ADMIN, por tratarse de una acción de compra y contacto externo. El área de prueba permite la vista previa y las descargas, pero bloquea el envío real.
