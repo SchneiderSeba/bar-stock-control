@@ -1,0 +1,94 @@
+import {useEffect,useRef,useState,type FormEvent} from 'react'
+import {purchaseOrdersApi,ApiError,type PurchaseDetails,type PurchaseInput,type PurchaseStatus,type PurchaseSummary} from './api'
+import {isTestWorkspace} from './testWorkspace'
+import type {InvoiceProductOption,Supplier,User} from './types'
+import './purchase-orders.css'
+
+const money=(value:number)=>new Intl.NumberFormat('en-IE',{style:'currency',currency:'EUR'}).format(value)
+const labels:Record<PurchaseStatus,string>={DRAFT:'Listo para revisar',SENDING:'Envío iniciado · comprobar',SENT:'Aceptado por servidor SMTP',UNCERTAIN:'Resultado incierto · no reenviar'}
+const keyOf=(item:InvoiceProductOption)=>JSON.stringify([item.productId,item.supplierSku])
+type Choice={quantity:string;price:string}
+type Contact=Pick<PurchaseInput,'customerName'|'customerNumber'|'deliveryAddress'|'phone'|'replyTo'|'comment'|'deliveryDate'>
+const emptyContact:Contact={customerName:'',customerNumber:'',deliveryAddress:'',phone:'',replyTo:'',comment:'',deliveryDate:''}
+function err(error:unknown){return error instanceof Error?error.message:'No se pudo completar la operación.'}
+
+export default function PurchaseOrders({user,suppliers}:{user:User;suppliers:Supplier[]}){
+ const storageKey='barstock-purchase-order-pending-v1:'+user.id+':'+(isTestWorkspace()?'demo':'live')
+ const [pending,setPending]=useState<PurchaseInput|null>(()=>{try{return JSON.parse(sessionStorage.getItem(storageKey)||'null')}catch{return null}})
+ const [settings,setSettings]=useState<{today:string;disabledReason:string|null}>()
+ const [settingsError,setSettingsError]=useState('')
+ const [history,setHistory]=useState<PurchaseSummary[]>([]),[page,setPage]=useState(0),[hasNext,setHasNext]=useState(false),[historyError,setHistoryError]=useState('')
+ const [supplierId,setSupplierId]=useState(0),[catalog,setCatalog]=useState<InvoiceProductOption[]>([]),[catalogError,setCatalogError]=useState(''),[loading,setLoading]=useState(false)
+ const [query,setQuery]=useState(''),[choices,setChoices]=useState<Record<string,Choice>>({})
+ const [step,setStep]=useState<1|2>(1),[contact,setContact]=useState<Contact>(emptyContact)
+ const [details,setDetails]=useState<PurchaseDetails>(),[busy,setBusy]=useState(false),[error,setError]=useState(''),[confirmed,setConfirmed]=useState(false)
+ const [catalogReload,reloadCatalog]=useState(0),[historyReload,reloadHistory]=useState(0),[settingsReload,reloadSettings]=useState(0)
+ const busyRef=useRef(false)
+ useEffect(()=>{let alive=true;setSettingsError('');purchaseOrdersApi.settings().then(r=>{if(alive)setSettings(r)}).catch(e=>{if(alive)setSettingsError(err(e))});return()=>{alive=false}},[settingsReload])
+ useEffect(()=>{let alive=true;setHistoryError('');setHistory([]);purchaseOrdersApi.list(page).then(r=>{if(alive){setHistory(r.items);setHasNext(r.hasNext)}}).catch(e=>{if(alive)setHistoryError(err(e))});return()=>{alive=false}},[page,historyReload])
+ useEffect(()=>{
+  const controller=new AbortController();setCatalog([]);setCatalogError('')
+  if(!supplierId){setLoading(false);return}
+  setLoading(true)
+  purchaseOrdersApi.catalog(supplierId,controller.signal).then(result=>{if(!controller.signal.aborted)setCatalog(result)}).catch(e=>{if(!controller.signal.aborted)setCatalogError(err(e))}).finally(()=>{if(!controller.signal.aborted)setLoading(false)})
+  return()=>controller.abort()
+ },[supplierId,catalogReload])
+ const selected=catalog.flatMap(item=>{const choice=choices[keyOf(item)];return choice&&Number(choice.quantity)>0?[{item,choice}]:[]})
+ const total=selected.reduce((sum,{choice})=>sum+Math.round(Number(choice.quantity)*Number(choice.price||0)*100)/100,0)
+ const valid=selected.length>0&&selected.length<=100&&selected.every(({choice,item})=>choice.price!==''&&Number(choice.price)>=0&&/^(?:\d{1,8})(?:\.\d{1,2})?$/.test(choice.price)&&/^\d{1,6}(?:\.\d{1,3})?$/.test(choice.quantity)&&(!['keg','bottle','unit','each','can','pack','box'].includes(item.unit.toLowerCase())||Number.isInteger(Number(choice.quantity))))
+ const supplier=suppliers.find(s=>s.id===supplierId)
+ function choose(item:InvoiceProductOption,field:keyof Choice,value:string){setChoices(previous=>({...previous,[keyOf(item)]:{...(previous[keyOf(item)]??{quantity:'',price:''}),[field]:value}}))}
+ function updateContact(field:keyof Contact,value:string){setContact(previous=>({...previous,[field]:value}))}
+ async function action(run:()=>Promise<void>){if(busyRef.current)return;busyRef.current=true;setBusy(true);setError('');try{await run()}catch(e){setError(err(e))}finally{busyRef.current=false;setBusy(false)}}
+ function completed(order:PurchaseDetails){setDetails(order);setConfirmed(false);reloadHistory(n=>n+1)}
+ function clearPending(){sessionStorage.removeItem(storageKey);setPending(null)}
+ async function createExisting(input:PurchaseInput,initial=false){await action(async()=>{try{const result=await purchaseOrdersApi.create(input);completed(result);clearPending()}catch(e){if(initial&&e instanceof ApiError&&e.status===400)clearPending();throw e}})}
+ function submit(event:FormEvent){
+  event.preventDefault()
+  if(!valid||pending||!settings||!supplier)return
+  const body:PurchaseInput={requestId:crypto.randomUUID(),supplierId,...contact,items:selected.map(({item,choice})=>({productId:item.productId,supplierSku:item.supplierSku,quantity:Number(choice.quantity),unitPrice:Number(choice.price)}))}
+  try{sessionStorage.setItem(storageKey,JSON.stringify(body));setPending(body)}catch{setError('Este navegador no permite guardar temporalmente la referencia del pedido. No se creó ningún pedido.');return}
+  void createExisting(body,true)
+ }
+ function recover(){if(pending)void action(async()=>{const result=await purchaseOrdersApi.get(pending.requestId);completed(result);clearPending()})}
+ function reset(){setDetails(undefined);setSupplierId(0);setChoices({});setContact(emptyContact);setStep(1);setConfirmed(false);setError('')}
+ function refresh(id:string){void action(async()=>completed(await purchaseOrdersApi.get(id)))}
+ function send(){if(details&&confirmed)void action(async()=>{const result=await purchaseOrdersApi.send(details.id,details.order.recipient);completed(result)})}
+ return <div className="po-layout">
+  <div className="toolbar"><p className="section-copy">Crea pedidos de compra por proveedor. El stock solo cambia al registrar una recepción en Facturas.</p>{details&&!pending&&<button className="secondary" disabled={busy} onClick={reset}>＋ Nuevo pedido</button>}</div>
+  {settingsError&&<div className="error" role="alert">{settingsError} <button className="secondary" onClick={()=>reloadSettings(n=>n+1)}>Reintentar</button></div>}
+  {settings?.disabledReason&&<div className="po-notice" role="status">{settings.disabledReason} Puedes guardar y descargar pedidos sin enviarlos.</div>}
+  {error&&<div className="error" role="alert">{error}</div>}
+  {pending&&<section className="panel po-panel"><h2>Pedido pendiente de confirmar en el servidor</h2><p>No crees otro pedido mientras se verifica este intento. Puedes consultar la referencia o repetir exactamente la misma creación, sin duplicados.</p><div className="po-actions"><button className="secondary" disabled={busy} onClick={recover}>Comprobar pedido</button><button className="primary" disabled={busy} onClick={()=>void createExisting(pending)}>Reintentar misma creación</button></div></section>}
+  {!details&&!pending&&<section className="panel po-panel">
+   <div className="po-step"><span className={step===1?'active':''}>1. Proveedor y artículos</span><span className={step===2?'active':''}>2. Entrega y contacto</span><span>3. Revisión y envío</span></div>
+   {step===1?<><div className="po-filters"><label>Proveedor<select value={supplierId||''} onChange={event=>{setSupplierId(Number(event.target.value));setCatalog([]);setChoices({});setQuery('')}}><option value="">Selecciona proveedor</option>{suppliers.map(s=><option key={s.id} value={s.id}>{s.name}</option>)}</select></label><label>Buscar por SKU o producto<input value={query} onChange={event=>setQuery(event.target.value)} placeholder="Buscar artículos…" disabled={!supplierId}/></label></div>
+   {supplier&&<p className="section-copy">Email del proveedor: {supplier.email||'Sin email configurado. Edítalo en Proveedores antes de continuar.'}</p>}
+   {catalogError&&<div className="error" role="alert">{catalogError} <button className="secondary" onClick={()=>reloadCatalog(n=>n+1)}>Reintentar catálogo</button></div>}
+   {loading&&<p role="status">Cargando catálogo…</p>}
+   {supplierId>0&&!loading&&!catalogError&&<>{catalog.length===0?<p>No hay artículos activos con un SKU de este proveedor.</p>:<div className="table-wrap"><table className="po-catalog"><thead><tr><th>SKU proveedor</th><th>Producto</th><th>Unidad</th><th>Cantidad</th><th>Precio unitario (€) confirmado</th></tr></thead><tbody>{catalog.filter(i=>(i.name+' '+i.supplierSku).toLowerCase().includes(query.toLowerCase())).map(i=><tr key={keyOf(i)}><td><strong>{i.supplierSku}</strong></td><td>{i.name}</td><td>{i.unit}{i.kegSizeLitres&&i.unit==='keg'?' ('+i.kegSizeLitres+' L)':''}</td><td><input aria-label={'Cantidad '+i.supplierSku} type="number" min="0" max="999999" step="0.001" value={choices[keyOf(i)]?.quantity||''} onChange={e=>choose(i,'quantity',e.target.value)}/></td><td><input aria-label={'Precio '+i.supplierSku} type="number" min="0" max="99999999.99" step=".01" placeholder="Confirmar precio" value={choices[keyOf(i)]?.price||''} onChange={e=>choose(i,'price',e.target.value)}/></td></tr>)}</tbody></table></div>}</>}
+   <p className="section-copy">Introduce el precio acordado con este proveedor; no se usa el precio de venta ni el coste de otro proveedor. Máximo 100 líneas.</p>
+   <div className="po-actions"><strong>{selected.length} artículos · {money(total)}</strong><button className="primary" disabled={!valid||!supplier?.email||loading||!!catalogError||!settings} onClick={()=>{setContact(previous=>({...previous,deliveryDate:previous.deliveryDate||settings?.today||''}));setStep(2)}}>Continuar a entrega →</button></div></>:<form className="po-form" onSubmit={submit}>
+    <p className="section-copy">{supplier?.name} · {selected.length} líneas · {money(total)}</p>
+    <div className="form-grid"><label>Fecha de entrega solicitada<input type="date" required min={settings?.today} value={contact.deliveryDate} onChange={e=>updateContact('deliveryDate',e.target.value)}/></label><label>Nombre del cliente / local<input required maxLength={120} value={contact.customerName} onChange={e=>updateContact('customerName',e.target.value)}/></label><label>Número de cliente (opcional)<input maxLength={100} value={contact.customerNumber} onChange={e=>updateContact('customerNumber',e.target.value)}/></label><label>Dirección de entrega<input required maxLength={250} value={contact.deliveryAddress} onChange={e=>updateContact('deliveryAddress',e.target.value)}/></label><label>Email de respuesta del local<input required type="email" maxLength={180} value={contact.replyTo} onChange={e=>updateContact('replyTo',e.target.value)}/></label><label>Teléfono de contacto (opcional)<input type="tel" maxLength={60} value={contact.phone} onChange={e=>updateContact('phone',e.target.value)}/></label><label className="wide">Comentario (opcional)<textarea maxLength={1000} value={contact.comment} onChange={e=>updateContact('comment',e.target.value)}/></label></div>
+    <div className="po-actions"><button type="button" className="secondary" onClick={()=>setStep(1)}>← Editar artículos</button><button className="primary" disabled={!valid||busy}>Crear pedido y revisar</button></div>
+   </form>}
+  </section>}
+  {details&&<section className="panel po-panel po-preview">
+    <div className="po-step"><span>1. Proveedor y artículos</span><span>2. Entrega y contacto</span><span className="active">3. Revisión y envío</span></div>
+    <div className="po-preview-title"><div><h2>Vista previa del pedido</h2><p>{details.order.number}</p></div><strong className={'po-status '+details.status.toLowerCase()}>{labels[details.status]}</strong></div>
+    <dl className="po-email-details"><dt>Para</dt><dd>{details.order.recipient}</dd><dt>Asunto</dt><dd>{details.subject}</dd><dt>Responder a</dt><dd>{details.order.replyTo}</dd></dl>
+    <div className="po-email"><div className="po-email-brand">BarStock</div><h3>Order #{details.order.number}</h3><p>For shortages or product replacements, please contact the restaurant: {details.order.replyTo} {details.order.phone}</p><dl className="po-email-details"><dt>Customer name</dt><dd>{details.order.customerName}</dd><dt>Customer number</dt><dd>{details.order.customerNumber||'—'}</dd><dt>Requested delivery date</dt><dd>{details.order.deliveryDate}</dd><dt>Delivery address</dt><dd>{details.order.deliveryAddress}</dd><dt>Comment</dt><dd>{details.order.comment||'—'}</dd></dl>
+    <h3>Order details</h3><div className="table-wrap"><table><thead><tr><th>Product code</th><th>Product name</th><th>Qty</th><th>Unit</th><th>Unit price</th><th>Total</th></tr></thead><tbody>{details.order.lines.map(l=><tr key={JSON.stringify([l.productId,l.sku])}><td>{l.sku}</td><td>{l.name}</td><td>{l.quantity}</td><td>{l.unit}</td><td>{money(l.unitPrice)}</td><td>{money(l.total)}</td></tr>)}</tbody></table></div><h3 className="po-total">Total {money(details.order.total)}</h3></div>
+    <div className="po-actions"><span>Documentos que se adjuntarán:</span><a className="secondary" href={purchaseOrdersApi.document(details.id,'csv')}>Descargar CSV</a><a className="secondary" href={purchaseOrdersApi.document(details.id,'pdf')}>Descargar PDF</a></div>
+    {details.status==='DRAFT'&&<>{details.disabledReason?<p className="po-notice">{details.disabledReason}</p>:<label className="po-confirm"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)} disabled={busy}/>Confirmo las cantidades, precios, fecha, adjuntos y el envío real a {details.order.recipient}.</label>}<div className="po-actions"><button className="secondary" disabled={busy} onClick={()=>refresh(details.id)}>Actualizar estado</button><button className="primary" disabled={busy||!confirmed||!!details.disabledReason} onClick={send}>Enviar pedido por email</button></div></>}
+    {(details.status==='SENDING'||details.status==='UNCERTAIN')&&<p className="po-notice">El servidor pudo haber recibido este pedido. Verifica su entrega con el proveedor antes de tomar otra acción. No se reenvía automáticamente.</p>}
+    {details.status!=='DRAFT'&&<button className="secondary" disabled={busy} onClick={()=>refresh(details.id)}>Actualizar estado</button>}
+  </section>}
+  <section className="panel po-panel"><h2>Historial de pedidos</h2>
+   {historyError&&<div className="error" role="alert">{historyError} <button className="secondary" onClick={()=>reloadHistory(n=>n+1)}>Reintentar historial</button></div>}
+   {history.length===0&&!historyError?<p>Aún no hay pedidos en esta página.</p>:<div className="table-wrap"><table><thead><tr><th>Pedido</th><th>Proveedor</th><th>Entrega</th><th>Total</th><th>Estado</th><th></th></tr></thead><tbody>{history.map(row=><tr key={row.id}><td>{row.number}</td><td>{row.supplierName}</td><td>{row.deliveryDate}</td><td>{money(row.total)}</td><td>{labels[row.status]}</td><td><button className="secondary" disabled={busy||!!pending} onClick={()=>refresh(row.id)}>Ver pedido</button></td></tr>)}</tbody></table></div>}
+   <div className="po-actions"><button className="secondary" disabled={page===0} onClick={()=>setPage(n=>n-1)}>Anterior</button><span>Página {page+1}</span><button className="secondary" disabled={!hasNext} onClick={()=>setPage(n=>n+1)}>Siguiente</button></div>
+  </section>
+ </div>
+}

@@ -23,3 +23,8 @@ El área de prueba incluye dos proveedores ficticios vinculados al catálogo por
 ## Códigos antiguos
 
 La migración de PostgreSQL V3 copia a `product_supplier_skus` las asignaciones antiguas inequívocas, una sola vez por esquema, sin cambiar el proveedor registrado en las facturas. Un SKU libre en otro proveedor no se considera un conflicto para este proveedor. Si el mismo proveedor ya usa ese SKU en otro producto, no se reasigna: el vínculo nuevo queda pendiente de revisión y se conserva la referencia anterior. Ver el [módulo Productos](../productos/README.md) para criterios y auditoría.
+
+
+## Pedidos de compra
+
+Los [pedidos](../pedidos/README.md) usan el email configurado del proveedor y su catálogo de SKU activos; no modifican las referencias ni el contacto. La orden conserva un snapshot histórico aunque luego se edite el proveedor.

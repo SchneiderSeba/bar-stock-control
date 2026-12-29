@@ -66,3 +66,8 @@ flowchart LR
   F --> G[(invoice_payments: auditoría única)]
   F --> H[(supplier_invoices: PAID)]
 ```
+
+
+## Pedidos de compra
+
+Los [pedidos de compra](../pedidos/README.md) no crean facturas ni actualizan inventario; la recepción sigue registrándose por el flujo de facturas existente.

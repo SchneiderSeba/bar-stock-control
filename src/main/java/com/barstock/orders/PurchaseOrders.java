@@ -1,0 +1,199 @@
+package com.barstock.orders;
+
+import com.barstock.api.InventoryViews.InvoiceOption;
+import com.barstock.demo.WorkspaceDataSource;
+import com.barstock.model.PurchaseOrder;
+import com.barstock.repository.*;
+import com.barstock.service.BusinessCalendar;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.validation.Valid;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
+import jakarta.validation.constraints.*;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.server.ResponseStatusException;
+import java.math.*;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.time.*;
+import java.util.*;
+import java.util.stream.Stream;
+
+@Service
+public class PurchaseOrders {
+    public record Selection(@NotNull @Positive Long productId,@NotBlank @Size(max=255) String supplierSku,
+            @NotNull @DecimalMin("0.001") @Digits(integer=6,fraction=3) BigDecimal quantity,
+            @NotNull @DecimalMin("0") @Digits(integer=8,fraction=2) BigDecimal unitPrice) {}
+    public record Input(@NotNull UUID requestId,@NotNull @Positive Long supplierId,@NotNull LocalDate deliveryDate,
+            @NotBlank @Size(max=120) String customerName,@Size(max=100) String customerNumber,
+            @NotBlank @Size(max=250) String deliveryAddress,@Size(max=60) String phone,
+            @NotBlank @Email @Size(max=180) String replyTo,@Size(max=1000) String comment,
+            @NotEmpty @Size(max=100) List<@NotNull @Valid Selection> items) {}
+    public record Line(Long productId,String sku,String name,BigDecimal quantity,String unit,BigDecimal unitPrice,BigDecimal total) {}
+    public record Snapshot(String number,Long supplierId,String supplierName,String recipient,LocalDate deliveryDate,
+            String customerName,String customerNumber,String deliveryAddress,String phone,String replyTo,String comment,
+            List<Line> lines,BigDecimal total) {}
+    public record StoredSummary(String id,Instant createdAt,String createdBy,PurchaseOrder.Status status,String snapshot) {}
+    public record Summary(String id,Instant createdAt,String createdBy,PurchaseOrder.Status status,String number,
+            String supplierName,LocalDate deliveryDate,BigDecimal total) {}
+    public record Page(List<Summary> items,boolean hasNext) {}
+    public record Details(String id,Instant createdAt,String createdBy,PurchaseOrder.Status status,Instant sendStartedAt,
+            Instant sentAt,String sentBy,Snapshot order,String subject,String disabledReason) {}
+    public record Settings(LocalDate today,String disabledReason) {}
+    private record SendPackage(Snapshot snapshot,String html,byte[] csv,byte[] pdf) {}
+    private record Intent(Long supplierId,LocalDate deliveryDate,String customerName,String customerNumber,
+            String deliveryAddress,String phone,String replyTo,String comment,List<Selection> items) {}
+
+    @PersistenceContext private EntityManager entityManager;
+    private final PurchaseOrderRepository orders;
+    private final SupplierRepository suppliers;
+    private final InventoryReadRepository inventory;
+    private final WorkspaceDataSource workspace;
+    private final BusinessCalendar calendar;
+    private final ObjectMapper json;
+    private final OrderMail mail;
+    private final TransactionTemplate tx;
+
+    public PurchaseOrders(PurchaseOrderRepository orders,SupplierRepository suppliers,InventoryReadRepository inventory,
+            WorkspaceDataSource workspace,BusinessCalendar calendar,ObjectMapper json,OrderMail mail,TransactionTemplate tx) {
+        this.orders=orders;this.suppliers=suppliers;this.inventory=inventory;this.workspace=workspace;
+        this.calendar=calendar;this.json=json;this.mail=mail;this.tx=tx;
+    }
+
+    private String disabledReason(){
+        return workspace.isDemo()?"Área de prueba: nunca se envían correos a proveedores.":mail.disabledReason();
+    }
+    public Settings settings(){return new Settings(calendar.today(),disabledReason());}
+    public List<InvoiceOption> catalog(Long supplierId){
+        if(!suppliers.existsById(supplierId))throw notFound();
+        return options(supplierId);
+    }
+    private List<InvoiceOption> options(Long supplierId){
+        return Stream.concat(inventory.activeOrderOptions(supplierId).stream(),inventory.activeLegacyOrderOptions(supplierId).stream())
+            .sorted(Comparator.comparing(InvoiceOption::name).thenComparing(InvoiceOption::supplierSku)).toList();
+    }
+
+    public Details create(Input input,String actor) {
+        var normalized=input.items().stream().map(s->new Selection(s.productId(),s.supplierSku(),s.quantity().stripTrailingZeros(),s.unitPrice().setScale(2)))
+            .sorted(Comparator.comparing(Selection::productId).thenComparing(Selection::supplierSku)).toList();
+        var intent=new Intent(input.supplierId(),input.deliveryDate(),cleanSingle(input.customerName()),cleanSingle(input.customerNumber()),
+            cleanSingle(input.deliveryAddress()),cleanSingle(input.phone()),cleanSingle(input.replyTo()),cleanComment(input.comment()),normalized);
+        String id=input.requestId().toString();
+        String hash=digest(write(intent));
+        try {
+            return tx.execute(ignored->{
+                var old=orders.findById(id);
+                if(old.isPresent())return exact(old.get(),hash,actor);
+                var supplier=suppliers.lockById(intent.supplierId()).orElseThrow(PurchaseOrders::notFound);
+                old=orders.findById(id);
+                if(old.isPresent())return exact(old.get(),hash,actor);
+                if(intent.deliveryDate().isBefore(calendar.today()))throw bad("La entrega no puede ser anterior a hoy.");
+                if(intent.customerName().isBlank()||intent.deliveryAddress().isBlank()||!OrderMail.validEmail(intent.replyTo()))
+                    throw bad("Revisa los datos de contacto y entrega.");
+                if(!OrderMail.validEmail(supplier.getEmail()))throw bad("Configura un email válido para este proveedor antes de crear el pedido.");
+                var catalog=options(intent.supplierId());
+                var used=new HashSet<String>();
+                var lines=new ArrayList<Line>();
+                for(var item:intent.items()){
+                    if(!used.add(item.productId()+"\u0000"+item.supplierSku()))throw bad("No repitas la misma oferta del proveedor.");
+                    var offer=catalog.stream().filter(o->o.productId().equals(item.productId())&&o.supplierSku().equals(item.supplierSku()))
+                        .findFirst().orElseThrow(()->bad("Uno de los SKU ya no está disponible para este proveedor."));
+                    if(Set.of("keg","bottle","unit","each","can","pack","box").contains(offer.unit().toLowerCase(Locale.ROOT))&&item.quantity().scale()>0)
+                        throw bad("Este artículo requiere unidades enteras: "+offer.supplierSku());
+                    String unit=offer.unit();
+                    if("keg".equalsIgnoreCase(unit)){
+                        if(offer.kegSizeLitres()==null||offer.kegSizeLitres()<=0)throw bad("Configura la capacidad del barril antes de comprarlo.");
+                        unit+=" ("+offer.kegSizeLitres()+" L)";
+                    }
+                    var amount=item.quantity().multiply(item.unitPrice()).setScale(2,RoundingMode.HALF_UP);
+                    lines.add(new Line(offer.productId(),offer.supplierSku(),offer.name(),item.quantity(),unit,item.unitPrice(),amount));
+                }
+                var total=lines.stream().map(Line::total).reduce(BigDecimal.ZERO,BigDecimal::add);
+                var snapshot=new Snapshot("BS-"+id.toUpperCase(Locale.ROOT),supplier.getId(),supplier.getName(),supplier.getEmail(),intent.deliveryDate(),
+                    intent.customerName(),intent.customerNumber(),intent.deliveryAddress(),intent.phone(),intent.replyTo(),intent.comment(),List.copyOf(lines),total);
+                var documents=OrderDocuments.create(snapshot);
+                var saved=new PurchaseOrder(id,hash,actor,calendar.now(),write(snapshot),documents.html(),
+                    documents.csv(),Base64.getEncoder().encodeToString(documents.pdf()));
+                entityManager.persist(saved);
+                entityManager.flush();
+                return details(saved);
+            });
+        } catch(DataIntegrityViolationException | jakarta.persistence.PersistenceException ex) {
+            // A concurrent request with the same UUID may target another supplier. Never replace its snapshot.
+            return orders.findById(id).map(saved->exact(saved,hash,actor))
+                .orElseThrow(()->new ResponseStatusException(HttpStatus.CONFLICT,"No se pudo reservar el identificador de pedido."));
+        }
+    }
+
+    public Details get(String id){return details(find(id));}
+    public Page list(int page){
+        if(page<0||page>100000)throw bad("Página inválida.");
+        var slice=orders.recent(PageRequest.of(page,25));
+        return new Page(slice.getContent().stream().map(x->{var s=read(x.snapshot());
+            return new Summary(x.id(),x.createdAt(),x.createdBy(),x.status(),s.number(),s.supplierName(),s.deliveryDate(),s.total());}).toList(),slice.hasNext());
+    }
+    public byte[] document(String id,String format) {
+        var o=find(id);
+        return switch(format){case "csv"->o.getCsv().getBytes(StandardCharsets.UTF_8);case "pdf"->Base64.getDecoder().decode(o.getPdf());default->throw notFound();};
+    }
+
+    // The durable claim is committed BEFORE SMTP. There is deliberately no automatic retry
+    // after a claim: SMTP may have accepted the message even if the response or JVM is lost.
+    public Details send(String id,boolean confirmed,String expectedRecipient,String actor) {
+        if(!confirmed)throw bad("Confirma el destinatario y los documentos antes del envío.");
+        var pkg=tx.execute(ignored->{
+            var o=orders.lockById(id).orElseThrow(PurchaseOrders::notFound);
+            var s=read(o.getSnapshot());
+            if(!Objects.equals(expectedRecipient,s.recipient()))throw bad("El destinatario no coincide con la vista previa.");
+            if(o.getStatus()!=PurchaseOrder.Status.DRAFT)return null;
+            var disabled=disabledReason();
+            if(disabled!=null)throw new ResponseStatusException(HttpStatus.CONFLICT,disabled);
+            if(s.deliveryDate().isBefore(calendar.today()))throw bad("El pedido está vencido; crea otro con fecha actual.");
+            if(!OrderMail.validEmail(s.recipient()))throw bad("Email de proveedor inválido.");
+            o.beginSend(actor,calendar.now());
+            return new SendPackage(s,o.getHtml(),o.getCsv().getBytes(StandardCharsets.UTF_8),Base64.getDecoder().decode(o.getPdf()));
+        });
+        if(pkg==null)return get(id);
+        boolean accepted=false;
+        try {mail.send(pkg.snapshot(),pkg.html(),pkg.csv(),pkg.pdf());accepted=true;}
+        catch(Exception ex){ /* no logs of message contents, credentials or addresses */ }
+        final boolean sent=accepted;
+        return tx.execute(ignored->{
+            var o=orders.lockById(id).orElseThrow(PurchaseOrders::notFound);
+            o.finishSend(sent,calendar.now());
+            return details(o);
+        });
+    }
+    private PurchaseOrder find(String id){return orders.findById(id).orElseThrow(PurchaseOrders::notFound);}
+    private Details exact(PurchaseOrder order,String hash,String actor){
+        if(!order.getCreatedBy().equals(actor)||!order.getRequestHash().equals(hash))
+            throw new ResponseStatusException(HttpStatus.CONFLICT,"El identificador corresponde a otro pedido.");
+        return details(order);
+    }
+    private Details details(PurchaseOrder o){
+        var s=read(o.getSnapshot());
+        return new Details(o.getId(),o.getCreatedAt(),o.getCreatedBy(),o.getStatus(),o.getSendStartedAt(),o.getSentAt(),o.getSentBy(),s,
+            "New order from "+s.customerName()+" (Order #"+s.number()+")",disabledReason());
+    }
+    private String write(Object o){try{return json.writeValueAsString(o);}catch(Exception ex){throw new IllegalStateException("Cannot serialize order snapshot",ex);}}
+    private Snapshot read(String text){try{return json.readValue(text,Snapshot.class);}catch(Exception ex){throw new IllegalStateException("Invalid stored order snapshot",ex);}}
+    private static String digest(String text){try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.getBytes(StandardCharsets.UTF_8)));}catch(Exception ex){throw new IllegalStateException(ex);}}
+    private static String cleanSingle(String value){
+        if(value==null)return "";
+        String result=value.strip();
+        if(result.codePoints().anyMatch(Character::isISOControl))throw bad("No se permiten caracteres de control en datos de contacto.");
+        return result;
+    }
+    private static String cleanComment(String value){
+        if(value==null)return "";
+        var result=value.strip().replace("\r\n","\n").replace('\r','\n');
+        if(result.codePoints().anyMatch(c->Character.isISOControl(c)&&c!='\n'))throw bad("Comentario inválido.");
+        return result;
+    }
+    private static ResponseStatusException bad(String message){return new ResponseStatusException(HttpStatus.BAD_REQUEST,message);}
+    private static ResponseStatusException notFound(){return new ResponseStatusException(HttpStatus.NOT_FOUND,"Pedido o proveedor no encontrado.");}
+}

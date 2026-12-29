@@ -47,7 +47,7 @@ export function ThemeToggle({theme,onToggle}:{theme:Theme;onToggle:()=>void}){
 
 function NavigationLinks({general,admin,onNavigate}:{general:boolean;admin:boolean;onNavigate?:()=>void}){
  const sections:Section[]=[...(general?generalSections:barSections)]
- if(admin&&!general)sections.push(['/users','Usuarios','people'])
+ if(admin&&!general){sections.splice(sections.findIndex(s=>s[0]==='/invoices'),0,['/purchase-orders','Pedidos','invoice']);sections.push(['/users','Usuarios','people'])}
  if(admin)sections.push(['/test-data','Datos de prueba','test'])
  return <>
   <div className="nav-caption">Área de trabajo</div>

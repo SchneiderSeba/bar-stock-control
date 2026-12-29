@@ -138,6 +138,8 @@ public final class WorkspaceDataSource extends AbstractDataSource implements Aut
         }
     }
 
+    public boolean isDemo() { return Boolean.TRUE.equals(demoRequest.get()); }
+
     void requireDemo() {
         if (!Boolean.TRUE.equals(demoRequest.get())) throw new IllegalStateException("Test workspace required");
     }

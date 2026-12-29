@@ -54,3 +54,8 @@ En la ficha, el historial de stock muestra 25 movimientos por vez. **Cargar más
 La unidad se asigna al dar de alta el producto (formulario individual, carga múltiple o producto nuevo de una factura). Una vez guardado, el formato se muestra sin posibilidad de cambiarlo en el editor de `Products.tsx`, tanto desde la lista como desde el detalle de producto. También permanece fijo si el alta ya se guardó pero falló la carga de la imagen. Los demás campos siguen siendo editables.
 
 `PUT /api/products/{id}` conserva su contrato de entrada, incluida la unidad original. `ProductCatalog.configure` verifica la unidad persistida antes de modificar el producto y devuelve HTTP 400 si la petición contiene una unidad diferente, incluso si no hay existencias ni movimientos. No reescribe saldos, unidades históricas ni unidades de productos anteriores. Para vender el mismo artículo con otra unidad de medida, crea otro producto. Esta regla no restringe por sí sola el tamaño de keg ni la capacidad de envases: esas propiedades siguen siendo editables, por lo que cambiar su equivalencia puede afectar valoraciones y consumos futuros.
+
+
+## Pedidos de compra
+
+Los [pedidos de compra](../pedidos/README.md) consultan productos activos y SKU por proveedor, respetan la unidad de compra existente, y solicitan precio unitario confirmado por oferta. Crear o enviar un pedido no afecta stock.

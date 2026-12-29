@@ -37,3 +37,8 @@ Generar o borrar ejemplos no precarga datos de otros módulos. Al volver a una p
 En PostgreSQL, la generación, la limpieza y la inicialización de la demo tienen un bloqueo exclusivo en la base. Las operaciones de negocio de prueba comparten un bloqueo de lectura; el bloqueo usa conexiones reservadas para no agotar el pool del espacio real. Con H2 se conserva la coordinación local. Con Flyway activado, la demo mantiene su propio historial de migraciones. Ver [procedimiento PostgreSQL](../../../database/postgresql/README.md).
 
 Las liquidaciones de facturas usan la misma separación de esquemas y no transfieren dinero. El borrado demo elimina primero `invoice_payments`, respetando la FK de factura; la prueba de integración registra un pago de ejemplo, comprueba el stock y el esquema habitual sin cambios y luego limpia los ejemplos.
+
+
+## Pedidos de compra
+
+La sección [Pedidos](../pedidos/README.md) usa el almacén de prueba aislado; nunca envía correos en ese espacio. Limpiar datos ficticios elimina sus snapshots de pedidos; los pedidos reales no se modifican.
