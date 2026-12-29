@@ -9,31 +9,31 @@ flowchart LR
   A[GeneralShifts: empleado, día, horas, nota] --> B[PUT /api/general/shifts]
   B --> C[Validar 0-24 h y empleado]
   C --> D[(shift_entries)]
-  D --> E[GET por rango: vista de 14 días]
+  D --> E[GET por rango: matriz semanal]
   D --> F[Importación opcional a Cash Tip Payout]
 ```
 
-La vista es un calendario mensual de seis filas. Cada día muestra una tarjeta por empleado con horas positivas; al pulsarla se corrige la cantidad y nota mediante `PUT /api/general/shifts`. El botón `+` agrega un turno. Guardar 0 horas conserva el registro pero oculta la tarjeta. La API acepta un rango máximo de 91 días y hace alta o actualización por empleado y fecha; un empleado inactivo no puede recibir un registro nuevo. Los días se calculan con `Europe/Dublin`.
+La vista es una matriz semanal (lunes–domingo) con una fila por empleado y controles por fecha, semana anterior/siguiente y Hoy. El encabezado y la primera columna quedan fijos al desplazar la tabla. El buscador filtra nombres y puestos; los totales no cambian con el filtro. Cada celda distingue **planificación** de **horas registradas**. Pulsar «Registrar horas» o una tarjeta verde de horas abre el editor existente, vinculado a la persona y fecha. Guardar 0 horas conserva el registro pero oculta su tarjeta. La API acepta un rango máximo de 91 días y hace alta o actualización por empleado y fecha; un empleado inactivo no puede recibir un registro nuevo. Los días se calculan con `Europe/Dublin`.
 
 La entrada directa a Turnos consulta los tres recursos de este módulo (turnos, empleados y objetivos), sin precargar datos de Bar Management. El selector de turnos lee empleados desde `GET /api/general/employees`. La creación y edición de datos personales se trasladaron a la sección [Empleados](../empleados/README.md), enlazada desde esta pantalla. Los turnos históricos conservan su relación con el mismo ID de empleado.
 
-Las metas globales se guardan en `labor_targets` mediante `GET/PUT /api/general/labor-targets`: una fila por lunes de semana y otra por primer día de mes, con `expectedHours`. La vista suma las horas de todos los empleados en cada período, indica horas faltantes o excedidas, y muestra el porcentaje de cumplimiento en el tooltip. La meta semanal se elige con fecha dentro del calendario visible; la mensual corresponde al mes visible. El costo asignado suma horas × costo horario vigente del empleado.
+Las metas globales se guardan en `labor_targets` mediante `GET/PUT /api/general/labor-targets`: una fila por lunes de semana y otra por primer día de mes, con `expectedHours`. La vista suma las horas de todos los empleados en cada período, indica horas faltantes o excedidas, y muestra el porcentaje de cumplimiento en el tooltip. La meta semanal corresponde a la semana visible; la mensual corresponde al mes de la fecha elegida. El costo asignado suma horas × costo horario vigente del empleado.
 
 La interfaz muestra ambas metas en tarjetas de resumen con progreso, horas restantes y coste. Al pulsar «Objetivo» se abren los formularios de edición semanal y mensual; «Cerrar objetivos» vuelve al calendario compacto. Estos controles usan los mismos endpoints y tablas indicados arriba.
 
-Los días del calendario resaltan el borde en verde y aumentan ligeramente de tamaño al pasar el cursor o enfocar un control interior. La transición se desactiva cuando el sistema solicita movimiento reducido.
+Los controles tienen foco visible, fecha de hoy destacada y estados de datos no disponibles.
 
-El tema claro usa celdas blancas, turnos verde suave y controles de objetivo con texto oscuro legible. El editor de turnos agrupa sus campos con espacio suficiente, encabezado separado y una acción principal clara; conserva el mismo guardado de horas y nota.
+Los temas claro y oscuro usan los tokens propios de BarStock: tarjetas de planificación en el acento verde/lima y horas registradas en verde de estado. El editor de turnos agrupa sus campos con espacio suficiente, encabezado separado y una acción principal clara; conserva el mismo guardado de horas y nota.
 
 La edición de horas reales no cambia automáticamente horas de repartos ya creados ni su estado. `POST /api/tips/periods/{id}/import-shifts` copia horas positivas de los 14 días a un período `DRAFT` solo donde aún no existe `TipHours`; repetirlo no duplica filas y conserva las ediciones manuales. Estas horas también alimentan el dashboard general.
 
 ## Presentación
 
-El calendario, los objetivos y el editor comparten la paleta del tema activo. En pantallas estrechas el calendario conserva sus siete columnas y se desplaza dentro de su panel. No cambia el guardado de turnos ni objetivos.
+El calendario, los objetivos y el editor comparten la paleta del tema activo. En pantallas estrechas el calendario conserva sus siete columnas y se desplaza dentro de su panel con la columna de personas y la cabecera fijas. No cambia el guardado de turnos ni objetivos.
 
 ## Área de prueba
 
-El área de prueba incluye turnos cercanos a la fecha actual y objetivos semanales y mensuales; los cambios no modifican horas reales. Ver [Datos de prueba](../datos-prueba/README.md) para el flujo y la separación de datos.
+El área de prueba incluye turnos registrados y planificados cercanos a la fecha actual (incluidos nocturnos), objetivos semanales y mensuales. El borrado elimina primero las planificaciones de prueba; no toca los datos reales. Ver [Datos de prueba](../datos-prueba/README.md) para el flujo y la separación de datos.
 
 ## Resultado de guardar un turno
 
@@ -75,3 +75,39 @@ requiere objetivos confirmados.
 Tras un PUT correcto de turnos se recarga solo turnos; tras cambiar un objetivo
 se recargan solo objetivos. Si esa consulta falla, el botón de recuperación no
 repite el PUT. No cambia la persistencia ni el calendario Europe/Dublin.
+
+## Planificación de horarios
+
+[`PlannedShiftController.java`](../../../src/main/java/com/barstock/api/PlannedShiftController.java) sirve
+`GET /api/general/planned-shifts?startDate=&endDate=`, `POST /api/general/planned-shifts`,
+`PUT /api/general/planned-shifts/{id}` y `DELETE /api/general/planned-shifts/{id}?employeeId=&version=`.
+La UI utiliza [`plannedShiftsApi.ts`](../../../frontend/src/plannedShiftsApi.ts) y
+[`weeklyRoster.ts`](../../../frontend/src/weeklyRoster.ts). Las fechas y horas locales se interpretan
+como planificación civil en Europe/Dublin; la duración es la diferencia nominal entre inicio y fin,
+no una medición de tiempo fichado. Se rechazan horas inexistentes en el cambio de horario.
+La casilla «Termina al día siguiente» permite jornadas nocturnas y +1 las identifica.
+Los intervalos duran como máximo 24 horas, tienen precisión de minuto, se pueden dividir (sin
+superposición), y los días y totales de planificación agrupan por fecha de inicio. No se asignan turnos
+nuevos a empleados inactivos; su planificación histórica puede retirarse, no se elimina en cascada.
+El puesto procede del perfil vigente; no se crean fichajes, contratos ni ventas ficticias.
+Los costes del calendario corresponden exclusivamente a horas registradas (tarifa vigente y marca
+de parcialidad/ausencia de datos), no una estimación a partir del turno planificado.
+
+```mermaid
+flowchart LR
+  A[Horario planificado: empleado, inicio, fin, nota] --> B[POST PUT DELETE planned-shifts]
+  B --> C[Validar intervalo, lock empleado, versión]
+  C --> D[(planned_shifts)]
+  D --> E[GET semana: matriz]
+  F[(shift_entries)] --> E
+  F --> G[Cash Tip Payout]
+```
+
+La entidad `PlannedShift` se persiste en la tabla nueva `planned_shifts`, relacionada con
+`tip_employee`; migración aditiva `V6__planned_shifts.sql` y mapeo JPA para ambos espacios.
+Lock pesimista por empleado serializa comprobaciones de solapamiento incluso entre fechas;
+la revisión optimista impide sobrescribir/borrar una planificación editada por otra sesión.
+En caso de fallo de refresco tras una escritura confirmada, el reintento repite solo GET.
+Los datos de planificación usan un ámbito semanal independiente; los turnos registrados y
+objetivos conservan su ámbito mensual de consulta. No se copian datos entre ambos modelos
+ni se modifica el cálculo o importación de propinas.
