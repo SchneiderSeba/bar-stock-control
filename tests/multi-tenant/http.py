@@ -14,7 +14,7 @@ def client():
                 code=r.status; raw=r.read()
         except urllib.error.HTTPError as e:code=e.code;raw=e.read()
         assert code==expect,(path,code,expect,raw[:500])
-        return json.loads(raw) if raw and raw.startswith((b'{',b'[')) else raw
+        return json.loads(raw) if code<400 and raw and raw.startswith((b'{',b'[')) else raw
     return call
 master=client()
 master('/auth/login','POST',{'email':'master@example.invalid','password':'MasterTest12345'})
@@ -22,6 +22,8 @@ master('/auth/password','POST',{'currentPassword':'MasterTest12345','newPassword
 master('/suppliers',expect=403)
 def create_company(name,email):
     return master('/master/companies','POST',{'name':name,'replyTo':email,'admin':{'name':name,'email':email,'password':'Temp123456789','role':'COMPANY_ADMIN'}})
+legacy=next(x for x in master('/master/companies') if x['name']=='Legacy fixture')
+assert master('/suppliers',headers={'X-BarStock-Company':str(legacy['id']),'X-BarStock-Support-Reason':'Verify restored legacy rows'})[0]['name']=='Legacy supplier'
 a=create_company('Company A','a@example.invalid'); b=create_company('Company B','b@example.invalid')
 def admin(email):
     c=client(); c('/auth/login','POST',{'email':email,'password':'Temp123456789'})

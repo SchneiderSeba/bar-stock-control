@@ -142,11 +142,13 @@ jobs:
           cache: maven
       - run: python3 -m pip install bcrypt
       - run: bash tests/multi-tenant/prepare.sh
+        env:
+          BARSTOCK_CI_PG_CONTAINER: ${{ job.services.postgres.id }}
       - run: mvn --batch-mode --no-transfer-progress -DskipTests package
       - name: Run HTTP isolation tests with restricted role
         env:
           SPRING_PROFILES_ACTIVE: postgres
-          DATABASE_URL: jdbc:postgresql://127.0.0.1:5432/barstock_ci
+          DATABASE_URL: jdbc:postgresql://127.0.0.1:5432/barstock_rehearsal
           PGUSER: barstock_runtime
           PGPASSWORD: runtime_ci_fixture
           BARSTOCK_MULTI_TENANT: 'true'
@@ -158,5 +160,6 @@ jobs:
             sleep 2
           done
           if ! python3 -I tests/multi-tenant/http.py; then tail -150 /tmp/barstock-ci.log; exit 1; fi
-          PGPASSWORD=barstock_ci psql -h 127.0.0.1 -U postgres -d barstock_ci -v ON_ERROR_STOP=1 -c "SELECT 1/(CASE WHEN count(*)>0 THEN 1 ELSE 0 END) FROM company_audit WHERE action='UPDATE' AND table_name='public.suppliers' AND old_data->>'name'='Same supplier' AND new_data->>'name'='Changed by support';"
-          PGPASSWORD=runtime_ci_fixture psql -h 127.0.0.1 -U barstock_runtime -d barstock_ci -f tests/multi-tenant/rls.sql
+          PGPASSWORD=barstock_ci psql -h 127.0.0.1 -U postgres -d barstock_rehearsal -v ON_ERROR_STOP=1 -c "SELECT 1/(CASE WHEN count(*)>0 THEN 1 ELSE 0 END) FROM company_audit WHERE action='UPDATE' AND table_name='public.suppliers' AND old_data->>'name'='Same supplier' AND new_data->>'name'='Changed by support';"
+          PGPASSWORD=runtime_ci_fixture psql -h 127.0.0.1 -U barstock_runtime -d barstock_rehearsal -f tests/multi-tenant/rls.sql
+          PGPASSWORD=barstock_ci psql -h 127.0.0.1 -U postgres -d barstock_ci -v ON_ERROR_STOP=1 -c "SELECT 1/(CASE WHEN to_regclass('public.companies') IS NULL THEN 1 ELSE 0 END);";

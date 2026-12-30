@@ -35,11 +35,11 @@ public class SecurityConfig {
                         .anyRequest().permitAll())
                 .exceptionHandling(e -> e
                         .authenticationEntryPoint((req, res, ex) -> {
-                            res.setStatus(401); res.setContentType("application/json");
+                            res.setStatus(401); res.setContentType("application/json"); res.setCharacterEncoding("UTF-8");
                             res.getWriter().write("{\"message\":\"Inicia sesión para continuar\"}");
                         })
                         .accessDeniedHandler((req, res, ex) -> {
-                            res.setStatus(403); res.setContentType("application/json");
+                            res.setStatus(403); res.setContentType("application/json"); res.setCharacterEncoding("UTF-8");
                             res.getWriter().write("{\"message\":\"Acceso denegado o sesión de formulario expirada\"}");
                         }))
                 .addFilterAfter(new com.barstock.tenant.TenantFilter(companies,users), AuthorizationFilter.class)
