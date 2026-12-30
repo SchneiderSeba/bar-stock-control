@@ -20,6 +20,8 @@ public final class TenantFilter extends OncePerRequestFilter {
         if(path.equals("/api/health")||path.equals("/api/auth/login")||path.equals("/api/auth/config")||path.equals("/api/auth/csrf")||path.equals("/api/auth/register")){
             chain.doFilter(req,res);return;
         }
+        var session=req.getSession(false);
+        if(session==null||!Boolean.TRUE.equals(session.getAttribute("barstock.multitenant.authenticated"))){res.sendError(401,"Inicia sesión nuevamente");return;}
         var auth=SecurityContextHolder.getContext().getAuthentication();
         AppUser user=auth==null?null:users.findByEmail(auth.getName()).orElse(null);
         if(user==null||!auth.getAuthorities().stream().anyMatch(a->a.getAuthority().equals("ROLE_"+user.getRole()))){

@@ -62,7 +62,9 @@ public class AuthController {
         AppUser user = current(auth);
         if (!encoder.matches(input.currentPassword(), user.getPasswordHash()))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Contraseña actual incorrecta");
-        validatePassword(input.newPassword()); user.setPasswordHash(encoder.encode(input.newPassword())); user.setMustChangePassword(false); users.save(user);
+        validatePassword(input.newPassword());
+        if(companies.enabled()&&user.getMustChangePassword()&&encoder.matches(input.newPassword(),user.getPasswordHash()))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Elige una contraseña distinta de la temporal");
+        user.setPasswordHash(encoder.encode(input.newPassword())); user.setMustChangePassword(false); users.save(user);
         signIn(user, request, response); return Map.of("message", "Contraseña actualizada");
     }
     @GetMapping("/admin/users") public List<UserView> listUsers() { var scope=com.barstock.tenant.TenantContext.current();
@@ -70,6 +72,7 @@ public class AuthController {
         return (companies.enabled()?users.findAllByCompanyId(scope.companyId()):users.findAll()).stream().map(this::view).toList(); }
     private UserView signIn(AppUser user, HttpServletRequest req, HttpServletResponse res) {
         req.getSession(); req.changeSessionId();
+        if(companies.enabled())req.getSession().setAttribute("barstock.multitenant.authenticated",Boolean.TRUE);
         var context = SecurityContextHolder.createEmptyContext();
         context.setAuthentication(new UsernamePasswordAuthenticationToken(user.getEmail(), null,
                 List.of(new SimpleGrantedAuthority("ROLE_" + user.getRole()))));
