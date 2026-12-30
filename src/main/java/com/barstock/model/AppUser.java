@@ -11,6 +11,12 @@ public class AppUser {
     @Column(nullable = false, length = 120) private String name;
     @JsonIgnore @Column(nullable = false, length = 100) private String passwordHash;
     @Column(nullable = false, length = 20) private String role = "USER";
+    @Column(name="company_id") private Long companyId;
+    @Column(name="must_change_password") private Boolean mustChangePassword=false;
+    public Long getCompanyId(){return companyId;}
+    public void setCompanyId(Long id){companyId=id;}
+    public boolean getMustChangePassword(){return Boolean.TRUE.equals(mustChangePassword);}
+    public void setMustChangePassword(boolean value){mustChangePassword=value;}
     public Long getId() { return id; }
     public String getEmail() { return email; }
     public void setEmail(String email) { this.email = email; }

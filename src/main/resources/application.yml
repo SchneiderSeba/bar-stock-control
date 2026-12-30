@@ -19,6 +19,7 @@ spring:
       max-file-size: 2MB
       max-request-size: 3MB
 barstock:
+  multitenant: ${BARSTOCK_MULTI_TENANT:false}
   schema:
     versioned: ${BARSTOCK_VERSIONED_SCHEMA:false}
 server:
