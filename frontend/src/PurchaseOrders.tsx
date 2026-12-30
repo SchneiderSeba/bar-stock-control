@@ -1,3 +1,4 @@
+import {support} from './companyScope'
 import {useEffect,useRef,useState,type FormEvent} from 'react'
 import {purchaseOrdersApi,locationsApi,ApiError,type BarLocation,type PurchaseDetails,type PurchaseInput,type PurchaseStatus,type PurchaseSummary} from './api'
 import {Link} from 'react-router-dom'
@@ -14,7 +15,7 @@ const emptyContact:Contact={locationId:0,customerNumber:'',phone:'',replyTo:'',c
 function err(error:unknown){return error instanceof Error?error.message:'No se pudo completar la operación.'}
 
 export default function PurchaseOrders({user,suppliers}:{user:User;suppliers:Supplier[]}){
- const storageKey='barstock-purchase-order-pending-v1:'+user.id+':'+(isTestWorkspace()?'demo':'live')
+ const storageKey='barstock-purchase-order-pending-v1:'+user.id+':'+(isTestWorkspace()?'demo':'live')+(user.multiTenant?':company:'+(support?.id??user.companyId):'')
  const [pending,setPending]=useState<PurchaseInput|null>(()=>{try{return JSON.parse(sessionStorage.getItem(storageKey)||'null')}catch{return null}})
  const [settings,setSettings]=useState<{today:string;disabledReason:string|null;defaultReplyTo?:string}>()
  const [settingsError,setSettingsError]=useState('')

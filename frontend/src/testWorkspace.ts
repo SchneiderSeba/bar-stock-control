@@ -1,3 +1,4 @@
+import {supportAsset} from './companyScope'
 const key='barstock-test-workspace'
 const value='demo'
 const stored=()=>{
@@ -23,6 +24,7 @@ export function resetTestWorkspace(){
 }
 
 export function workspaceAsset(path:string){
+ path=supportAsset(path)
  if(!testWorkspace)return path
  return path+(path.includes('?')?'&':'?')+'barstockDemo=1'
 }

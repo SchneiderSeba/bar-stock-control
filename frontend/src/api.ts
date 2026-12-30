@@ -1,3 +1,4 @@
+import {supportHeaders} from './companyScope'
 import {isTestWorkspace,workspaceAsset} from './testWorkspace'
 import type {InvoiceHeader,InvoiceLineSummary,InvoiceProductOption,ListPage,ProductPurchase,ProductSummary,StockMovementPage,StockReconciliation,SalesReport,ProductMixPreview,CsvPreview,MenuRecipe,DashboardData,Invoice,Product,Supplier,User,TipEmployee,TipPeriod,TipPeriodSummary,ShiftEntry,LaborEmployee,LaborTarget} from './types'
 export class ApiError extends Error {
@@ -5,7 +6,8 @@ export class ApiError extends Error {
 }
 export async function request<T>(path:string,options:RequestInit={}):Promise<T>{
  const headers=new Headers(options.headers)
- if(isTestWorkspace() && !path.startsWith('/auth/') && path!=='/admin/test-data') headers.set('X-BarStock-Workspace','demo')
+ supportHeaders(headers,path)
+ if(isTestWorkspace() && !path.startsWith('/auth/') && !path.startsWith('/master/') && path!=='/admin/test-data') headers.set('X-BarStock-Workspace','demo')
  if(options.body && !(options.body instanceof FormData)) headers.set('Content-Type','application/json')
  if(options.method && !['GET','HEAD'].includes(options.method)){
   const response=await fetch('/api/auth/csrf',{credentials:'same-origin'})
@@ -21,7 +23,7 @@ export async function request<T>(path:string,options:RequestInit={}):Promise<T>{
  return response.json()
 }
 const post=(body:unknown):RequestInit=>({method:'POST',body:JSON.stringify(body)})
-export const auth={me:()=>request<User>('/auth/me'),login:(email:string,password:string)=>request<User>('/auth/login',post({email,password})),register:(name:string,email:string,password:string)=>request<User>('/auth/register',post({name,email,password})),logout:()=>request('/auth/logout',{method:'POST'}),password:(currentPassword:string,newPassword:string)=>request('/auth/password',post({currentPassword,newPassword})),users:()=>request<User[]>('/admin/users')}
+export const auth={config:()=>request<{multiTenant:boolean}>('/auth/config'),me:()=>request<User>('/auth/me'),login:(email:string,password:string)=>request<User>('/auth/login',post({email,password})),register:(name:string,email:string,password:string)=>request<User>('/auth/register',post({name,email,password})),logout:()=>request('/auth/logout',{method:'POST'}),password:(currentPassword:string,newPassword:string)=>request('/auth/password',post({currentPassword,newPassword})),users:()=>request<User[]>('/admin/users')}
 export const api={productSummaries:()=>request<ProductSummary[]>('/products/summary'),salesReports:()=>request<SalesReport[]>('/sales-reports'),uploadSalesReport:(body:FormData)=>request<SalesReport>('/sales-reports',{method:'POST',body}),previewSalesCsv:(body:FormData)=>request<CsvPreview>('/sales-reports/csv/preview',{method:'POST',body}),previewProductMix:(body:FormData)=>request<ProductMixPreview>('/sales-reports/product-mix/preview',{method:'POST',body}),uploadProductMix:(body:FormData)=>request<SalesReport>('/sales-reports/product-mix',{method:'POST',body}),applySalesReport:(id:number)=>request<SalesReport>(`/sales-reports/${id}/apply`,{method:'POST'}),recipes:()=>request<MenuRecipe[]>('/recipes'),createRecipe:(body:unknown)=>request<MenuRecipe>('/recipes',post(body)),updateRecipe:(id:number,body:unknown)=>request<MenuRecipe>(`/recipes/${id}`,{method:'PUT',body:JSON.stringify(body)}),dashboard:()=>request<DashboardData>('/dashboard'),products:()=>request<Product[]>('/products'),suppliers:()=>request<Supplier[]>('/suppliers'),invoices:()=>request<Invoice[]>('/invoices'),createProduct:(body:unknown)=>request<Product>('/products',post(body)),createProductsBulk:(body:unknown)=>request<Product[]>('/products/bulk',post(body)),updateProduct:(id:number,body:unknown)=>request<Product>(`/products/${id}`,{method:'PUT',body:JSON.stringify(body)}),uploadImage:(id:number,file:File)=>{const body=new FormData();body.append('file',file);return request<Product>(`/products/${id}/image`,{method:'POST',body})},deleteImage:(id:number)=>request<Product>(`/products/${id}/image`,{method:'DELETE'}),createSupplier:(body:unknown)=>request<Supplier>('/suppliers',post(body)),updateSupplier:(id:number,body:unknown)=>request<Supplier>(`/suppliers/${id}`,{method:'PUT',body:JSON.stringify(body)}),createInvoice:(body:unknown)=>request<Invoice>('/invoices',post(body)),adjustStock:(id:number,body:unknown)=>request<{requestId:string;movementId:number}>(`/products/${id}/adjust/idempotent`,post(body))}
 export const inventoryRead={
  productMovements:(id:number,after:string|null,signal:AbortSignal)=>request<StockMovementPage>(

@@ -1,3 +1,4 @@
+import {support} from './companyScope'
 import ProductLink from './ProductLink'
 import {useRef,useState,type FormEvent,type ReactNode} from 'react'
 import {ApiError,api,productImage} from './api'
@@ -10,7 +11,7 @@ import {readStockAdjustment,stockAdjustmentKey,type StockAdjustmentIntent} from 
 const euro=new Intl.NumberFormat('en-IE',{style:'currency',currency:'EUR'})
 function Modal({title,children,onClose}:{title:ReactNode;children:ReactNode;onClose:()=>void}){return <div className="modal-backdrop"><div className="modal" role="dialog" aria-modal="true" aria-label={typeof title==='string'?title:'Ajustar stock'}><div className="modal-head"><h2>{title}</h2><button aria-label="Cerrar" onClick={onClose}>×</button></div>{children}</div></div>}
 export default function Stock({reload,user}:{reload:()=>Promise<void>;user:User}){
- const key=stockAdjustmentKey(user.id,isTestWorkspace())
+ const key=stockAdjustmentKey(user.id,isTestWorkspace())+(user.multiTenant?":company:"+(support?.id??user.companyId):"")
  const [initial]=useState(()=>{try{return {pending:readStockAdjustment(sessionStorage,key,user.email),error:''}}catch{return {pending:undefined,error:'No se pudo recuperar el estado de ajustes. Comprueba el almacenamiento de esta pestaña antes de registrar una salida.'}}})
  const [pending,setPending]=useState(initial.pending), [pendingOpen,setPendingOpen]=useState(!!initial.pending)
  const [storageError,setStorageError]=useState(initial.error),[notice,setNotice]=useState('')
