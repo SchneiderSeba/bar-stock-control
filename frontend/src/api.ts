@@ -52,7 +52,7 @@ export const locationsApi={
 export type PurchaseStatus='DRAFT'|'SENDING'|'SENT'|'UNCERTAIN'
 export type PurchaseLine={productId:number;sku:string;name:string;quantity:number;unit:string;unitPrice:number|null;total:number|null}
 export type PurchaseSnapshot={number:string;supplierId:number;supplierName:string;recipient:string;deliveryDate:string;customerName:string;customerNumber:string;deliveryAddress:string;phone:string;replyTo:string;comment:string;lines:PurchaseLine[];total:number|null;locationId?:number|null}
-export type PurchaseDetails={id:string;createdAt:string;createdBy:string;status:PurchaseStatus;sendStartedAt:string|null;sentAt:string|null;sentBy:string|null;order:PurchaseSnapshot;subject:string;disabledReason:string|null;sendErrorCode?:string|null}
+export type PurchaseDetails={id:string;createdAt:string;createdBy:string;status:PurchaseStatus;sendStartedAt:string|null;sentAt:string|null;sentBy:string|null;order:PurchaseSnapshot;subject:string;disabledReason:string|null;sendErrorCode?:string|null;destinationChangedReason?:string|null}
 export type PurchaseSummary={id:string;number:string;createdAt:string;createdBy:string;supplierName:string;deliveryDate:string;status:PurchaseStatus;total:number|null;customerName:string;locationId?:number|null}
 export type PurchaseInput={requestId:string;supplierId:number;locationId:number;deliveryDate:string;customerNumber:string;phone:string;replyTo:string;comment:string;items:{productId:number;supplierSku:string;quantity:number}[]}
 export const purchaseOrdersApi={
@@ -61,7 +61,7 @@ export const purchaseOrdersApi={
  list:(page:number)=>request<{items:PurchaseSummary[];hasNext:boolean}>('/purchase-orders?page='+page),
  catalog:(id:number,signal:AbortSignal)=>request<InvoiceProductOption[]>('/purchase-orders/catalog/'+id,{signal}),
  create:(input:PurchaseInput)=>request<PurchaseDetails>('/purchase-orders',post(input)),
- get:(id:string)=>request<PurchaseDetails>('/purchase-orders/'+id),
+ get:(id:string)=>request<PurchaseDetails>('/purchase-orders/'+id,{cache:'no-store'}),
  send:(id:string,expectedRecipient:string)=>request<PurchaseDetails>('/purchase-orders/'+id+'/send',post({confirmed:true,expectedRecipient})),
  document:(id:string,format:'pdf'|'csv')=>workspaceAsset('/api/purchase-orders/'+id+'/documents/'+format),
 }

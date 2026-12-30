@@ -86,7 +86,8 @@ class PurchaseOrdersIntegrationTests {
         mvc.perform(put("/api/locations/"+body.path("locationId").asLong()).with(csrf()).contentType(MediaType.APPLICATION_JSON)
             .content("{\"name\":\"Changed venue\",\"address\":\"2 Changed Street\"}")).andExpect(status().isOk());
         assertEquals(number,create(body).path("order").path("number").asText());
-        mvc.perform(get("/api/purchase-orders/"+id)).andExpect(jsonPath("$.order.customerName").value("Example venue")).andExpect(jsonPath("$.order.deliveryAddress").value("1 Example Street"));
+        mvc.perform(get("/api/purchase-orders/"+id)).andExpect(jsonPath("$.order.customerName").value("Example venue")).andExpect(jsonPath("$.order.deliveryAddress").value("1 Example Street"))
+            .andExpect(jsonPath("$.destinationChangedReason").value(org.hamcrest.Matchers.containsString("local")));
         var next=body.deepCopy();next.put("requestId",UUID.randomUUID().toString());
         var nextOrder=create(next).path("order");
         assertEquals("000002",nextOrder.path("number").asText().substring(6,12));assertEquals("Changed venue",nextOrder.path("customerName").asText());
@@ -114,8 +115,15 @@ class PurchaseOrdersIntegrationTests {
         String endpoint="/api/purchase-orders/"+id+"/send";
         mvc.perform(post(endpoint).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"confirmed\":false,\"expectedRecipient\":\"supplier@example.invalid\"}")).andExpect(status().isBadRequest());
         mvc.perform(post(endpoint).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"confirmed\":true,\"expectedRecipient\":\"new@example.invalid\"}")).andExpect(status().isBadRequest());
-        when(mail.disabledReason()).thenReturn("Disabled");
         String confirm="{\"confirmed\":true,\"expectedRecipient\":\"supplier@example.invalid\"}";
+        mvc.perform(post(endpoint).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(confirm)).andExpect(status().isConflict());
+        verify(mail,never()).send(any(),anyString(),any(),any());
+        // Restoring the exact snapshot destination makes it current again; the original documents still apply.
+        mvc.perform(put("/api/suppliers/"+a).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"name\":\"Order supplier A\",\"email\":\"supplier@example.invalid\"}")).andExpect(status().isOk());
+        mvc.perform(put("/api/locations/"+body.path("locationId").asLong()).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"name\":\"Example venue\",\"address\":\"1 Example Street\"}")).andExpect(status().isOk());
+        when(mail.disabledReason()).thenReturn("Disabled");
         mvc.perform(post(endpoint).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(confirm)).andExpect(status().isConflict());
         when(mail.disabledReason()).thenReturn(null);
         mvc.perform(post(endpoint).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(confirm)).andExpect(jsonPath("$.status").value("SENT"));
@@ -147,6 +155,71 @@ class PurchaseOrdersIntegrationTests {
         mvc.perform(get("/api/purchase-orders/"+id)).andExpect(jsonPath("$.order.total").value(4.25));
         assertArrayEquals(docs.pdf(),mvc.perform(get("/api/purchase-orders/"+id+"/documents/pdf")).andExpect(status().isOk()).andReturn().getResponse().getContentAsByteArray());
         assertEquals(docs.csv(),mvc.perform(get("/api/purchase-orders/"+id+"/documents/csv")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(java.nio.charset.StandardCharsets.UTF_8));
+    }
+    @Test void staleDestinationRequiresNewExplicitDraftAndPreservesOriginal()throws Exception{
+        long a=supplier("Stale destination A").path("id").asLong(),b=supplier("Stale destination B").path("id").asLong();
+        long product=product(a,b,"PO-STALE-DESTINATION");var input=request(a,product);
+        line(input,product,"001-A","2","10");var old=create(input);String id=old.path("id").asText();
+        String endpoint="/api/purchase-orders/"+id+"/send";
+        String confirm="{\"confirmed\":true,\"expectedRecipient\":\"supplier@example.invalid\"}";
+        long local=input.path("locationId").asLong();
+        byte[] pdf=mvc.perform(get("/api/purchase-orders/"+id+"/documents/pdf")).andReturn().getResponse().getContentAsByteArray();
+        byte[] csv=mvc.perform(get("/api/purchase-orders/"+id+"/documents/csv")).andReturn().getResponse().getContentAsByteArray();
+        // Renaming alone, changing the address alone, and changing the supplier email independently
+        // all invalidate the original confirmation, without touching the old order.
+        mvc.perform(put("/api/locations/"+local).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"name\":\"Renamed venue\",\"address\":\"1 Example Street\"}")).andExpect(status().isOk());
+        mvc.perform(get("/api/purchase-orders/"+id)).andExpect(header().string("Cache-Control","no-store"))
+            .andExpect(jsonPath("$.destinationChangedReason").value(org.hamcrest.Matchers.containsString("local")));
+        mvc.perform(post(endpoint).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(confirm)).andExpect(status().isConflict());
+        mvc.perform(put("/api/locations/"+local).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"name\":\"Example venue\",\"address\":\"2 Changed Street\"}")).andExpect(status().isOk());
+        mvc.perform(post(endpoint).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(confirm)).andExpect(status().isConflict());
+        mvc.perform(put("/api/locations/"+local).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"name\":\"Example venue\",\"address\":\"1 Example Street\"}")).andExpect(status().isOk());
+        mvc.perform(put("/api/suppliers/"+a).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"name\":\"Stale destination A\",\"email\":\"new@example.invalid\"}")).andExpect(status().isOk());
+        mvc.perform(get("/api/purchase-orders/"+id)).andExpect(jsonPath("$.destinationChangedReason").value(org.hamcrest.Matchers.containsString("email")));
+        mvc.perform(post(endpoint).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(confirm)).andExpect(status().isConflict());
+        verify(mail,never()).availabilityReason();
+        verify(mail,never()).send(any(),anyString(),any(),any());
+        // Retrying creation with the same UUID must not update a snapshot, even after the supplier changed.
+        assertEquals(id,create(input).path("id").asText());
+        mvc.perform(put("/api/locations/"+local).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"name\":\"Renamed venue\",\"address\":\"2 Changed Street\"}")).andExpect(status().isOk());
+        var duplicate=input.deepCopy().put("requestId",UUID.randomUUID().toString());
+        var fresh=create(duplicate);
+        assertNotEquals(id,fresh.path("id").asText());assertNotEquals(old.path("order").path("number").asText(),fresh.path("order").path("number").asText());
+        assertEquals("new@example.invalid",fresh.path("order").path("recipient").asText());
+        assertEquals("Renamed venue",fresh.path("order").path("customerName").asText());
+        assertEquals("2 Changed Street",fresh.path("order").path("deliveryAddress").asText());
+        assertTrue(fresh.path("destinationChangedReason").isNull());
+        verify(mail,never()).send(any(),anyString(),any(),any());
+        mvc.perform(post("/api/purchase-orders/"+fresh.path("id").asText()+"/send").with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"confirmed\":true,\"expectedRecipient\":\"new@example.invalid\"}")).andExpect(jsonPath("$.status").value("SENT"));
+        verify(mail,times(1)).send(any(),anyString(),any(),any());
+        mvc.perform(get("/api/purchase-orders/"+id)).andExpect(jsonPath("$.status").value("DRAFT"))
+            .andExpect(jsonPath("$.order.recipient").value("supplier@example.invalid"))
+            .andExpect(jsonPath("$.order.deliveryAddress").value("1 Example Street"))
+            .andExpect(jsonPath("$.sendStartedAt").isEmpty());
+        assertArrayEquals(pdf,mvc.perform(get("/api/purchase-orders/"+id+"/documents/pdf")).andReturn().getResponse().getContentAsByteArray());
+        assertArrayEquals(csv,mvc.perform(get("/api/purchase-orders/"+id+"/documents/csv")).andReturn().getResponse().getContentAsByteArray());
+    }
+    @Test void destinationEditedDuringMailPreflightCannotClaimSend()throws Exception{
+        long a=supplier("Race destination A").path("id").asLong(),b=supplier("Race destination B").path("id").asLong();
+        long product=product(a,b,"PO-STALE-RACE");var input=request(a,product);
+        line(input,product,"001-A","1","1");String id=create(input).path("id").asText();
+        doAnswer(invocation->{
+            mvc.perform(put("/api/locations/"+input.path("locationId").asLong()).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"Example venue\",\"address\":\"Race updated address\"}")).andExpect(status().isOk());
+            return null;
+        }).when(mail).availabilityReason();
+        mvc.perform(post("/api/purchase-orders/"+id+"/send").with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"confirmed\":true,\"expectedRecipient\":\"supplier@example.invalid\"}")).andExpect(status().isConflict());
+        verify(mail,times(1)).availabilityReason();
+        verify(mail,never()).send(any(),anyString(),any(),any());
+        mvc.perform(get("/api/purchase-orders/"+id)).andExpect(jsonPath("$.status").value("DRAFT"))
+            .andExpect(jsonPath("$.sendStartedAt").isEmpty()).andExpect(jsonPath("$.destinationChangedReason").isNotEmpty());
     }
     @Test void uncertainDeliveryCannotBeRetried()throws Exception{
         long a=supplier("Uncertain supplier A").get("id").asLong(),b=supplier("Uncertain supplier B").get("id").asLong();

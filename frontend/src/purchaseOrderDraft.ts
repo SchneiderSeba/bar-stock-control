@@ -11,6 +11,9 @@ export function validOrderQuantity(quantity:string,unit:string){
 export function expiredDraft(status:PurchaseStatus,deliveryDate:string,today:string|undefined){
  return status==='DRAFT'&&today!==undefined&&deliveryDate<today
 }
+export function canDuplicateDraft(status:PurchaseStatus,deliveryDate:string,today:string|undefined,destinationChanged:boolean){
+ return !!today&&status==='DRAFT'&&(destinationChanged||expiredDraft(status,deliveryDate,today))
+}
 export function availableDelivery(date:string,today:string|undefined){return !!today&&/^\d{4}-\d{2}-\d{2}$/.test(date)&&date>=today}
 export function canSendDraft(status:PurchaseStatus,deliveryDate:string,today:string|undefined,confirmed:boolean,disabled:boolean){
  return status==='DRAFT'&&availableDelivery(deliveryDate,today)&&confirmed&&!disabled

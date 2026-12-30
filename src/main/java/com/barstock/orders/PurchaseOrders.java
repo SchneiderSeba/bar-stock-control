@@ -42,7 +42,8 @@ public class PurchaseOrders {
             String supplierName,LocalDate deliveryDate,BigDecimal total,String customerName,Long locationId) {}
     public record Page(List<Summary> items,boolean hasNext) {}
     public record Details(String id,Instant createdAt,String createdBy,PurchaseOrder.Status status,Instant sendStartedAt,
-            Instant sentAt,String sentBy,Snapshot order,String subject,String disabledReason,String sendErrorCode) {}
+            Instant sentAt,String sentBy,Snapshot order,String subject,String disabledReason,String sendErrorCode,
+            String destinationChangedReason) {}
     public record Settings(LocalDate today,String disabledReason,String defaultReplyTo) {}
     public record BusinessDate(LocalDate today,long millisecondsUntilNextDay) {}
     private record SendPackage(Snapshot snapshot,String html,byte[] csv,byte[] pdf) {}
@@ -156,7 +157,12 @@ public class PurchaseOrders {
         }
     }
 
-    public Details get(String id){var o=find(id);return details(o,o.getStatus()==PurchaseOrder.Status.DRAFT&&disabledReason()==null?mail.availabilityReason():disabledReason());}
+    public Details get(String id){
+        var o=find(id);var snapshot=read(o.getSnapshot());var destination=destinationReason(o,snapshot);
+        String unavailable=disabledReason();
+        if(o.getStatus()==PurchaseOrder.Status.DRAFT&&destination==null&&unavailable==null)unavailable=mail.availabilityReason();
+        return details(o,snapshot,unavailable,destination);
+    }
     public Page list(int page){
         if(page<0||page>100000)throw bad("Página inválida.");
         var slice=orders.recent(PageRequest.of(page,25));
@@ -178,6 +184,7 @@ public class PurchaseOrders {
         if(!Objects.equals(expectedRecipient,read(existing.getSnapshot()).recipient()))throw bad("El destinatario no coincide con la vista previa.");
         if(existing.getStatus()!=PurchaseOrder.Status.DRAFT)return get(id);
         requireAvailableDate(read(existing.getSnapshot()));
+        requireCurrentDestination(read(existing.getSnapshot()),false);
         if(!workspace.isDemo() && disabledReason()==null){
             String unavailable=mail.availabilityReason();
             if(unavailable!=null)throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,unavailable);
@@ -190,6 +197,9 @@ public class PurchaseOrders {
             var disabled=disabledReason();
             if(disabled!=null)throw new ResponseStatusException(HttpStatus.CONFLICT,disabled);
             requireAvailableDate(s);
+            // The supplier and location locks serialize edits up to the durable send claim.
+            // Never make an external request while holding these locks.
+            requireCurrentDestination(s,true);
             if(!OrderMail.validEmail(s.recipient()))throw bad("Email de proveedor inválido.");
             o.beginSend(actor,calendar.now());
             return new SendPackage(s,o.getHtml(),o.getCsv().getBytes(StandardCharsets.UTF_8),Base64.getDecoder().decode(o.getPdf()));
@@ -214,11 +224,33 @@ public class PurchaseOrders {
             throw new ResponseStatusException(HttpStatus.CONFLICT,"El identificador corresponde a otro pedido.");
         return details(order);
     }
-    private Details details(PurchaseOrder o){return details(o,disabledReason());}
-    private Details details(PurchaseOrder o,String unavailable){
+    private String currentDestinationConflict(Snapshot s,boolean lock){
+        var supplier=(lock?suppliers.lockById(s.supplierId()):suppliers.findById(s.supplierId())).orElse(null);
+        if(supplier==null||!OrderMail.validEmail(supplier.getEmail()))
+            return "El proveedor ya no está disponible o no tiene un email válido. Duplica el pedido y revisa el proveedor actual.";
+        if(!Objects.equals(s.recipient(),supplier.getEmail()))
+            return "Cambió el email del proveedor. Duplica el pedido y revisa el destinatario actual.";
+        if(s.locationId()==null)return "El pedido no tiene un local registrado verificable. Duplica el pedido y selecciona un local.";
+        var location=(lock?locations.lockById(s.locationId()):locations.findById(s.locationId())).orElse(null);
+        if(location==null)return "El local ya no está disponible. Duplica el pedido y selecciona un local actual.";
+        if(!Objects.equals(s.customerName(),location.getName())||!Objects.equals(s.deliveryAddress(),location.getAddress()))
+            return "Cambió el nombre o la dirección del local. Duplica el pedido y revisa los datos actuales.";
+        return null;
+    }
+    private void requireCurrentDestination(Snapshot s,boolean lock){
+        String conflict=currentDestinationConflict(s,lock);
+        if(conflict!=null)throw new ResponseStatusException(HttpStatus.CONFLICT,conflict);
+    }
+    private String destinationReason(PurchaseOrder order,Snapshot s){
+        return order.getStatus()==PurchaseOrder.Status.DRAFT?currentDestinationConflict(s,false):null;
+    }
+    private Details details(PurchaseOrder o){
         var s=read(o.getSnapshot());
+        return details(o,s,disabledReason(),destinationReason(o,s));
+    }
+    private Details details(PurchaseOrder o,Snapshot s,String unavailable,String destination){
         return new Details(o.getId(),o.getCreatedAt(),o.getCreatedBy(),o.getStatus(),o.getSendStartedAt(),o.getSentAt(),o.getSentBy(),s,
-            "New order from "+s.customerName()+" (Order #"+s.number()+")",unavailable,o.getSendErrorCode());
+            "New order from "+s.customerName()+" (Order #"+s.number()+")",unavailable,o.getSendErrorCode(),destination);
     }
     private String write(Object o){try{return json.writeValueAsString(o);}catch(Exception ex){throw new IllegalStateException("Cannot serialize order snapshot",ex);}}
     private Snapshot read(String text){try{return json.readValue(text,Snapshot.class);}catch(Exception ex){throw new IllegalStateException("Invalid stored order snapshot",ex);}}
