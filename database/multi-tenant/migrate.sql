@@ -64,7 +64,7 @@ BEGIN
    EXECUTE format('CREATE INDEX tenant_company_idx_%s ON %I.%I(company_id)',tbl,ns,tbl);
    EXECUTE format('ALTER TABLE %I.%I ADD CONSTRAINT %I UNIQUE(company_id,id)',ns,tbl,'tenant_id_'||tbl);
    -- Tenant-local natural keys. Primary keys remain globally unique.
-   FOR c IN SELECT conname,regexp_replace(pg_get_constraintdef(oid),'^UNIQUE *\\(','') AS cols
+   FOR c IN SELECT conname,replace(pg_get_constraintdef(oid),'UNIQUE (','') AS cols
      FROM pg_constraint WHERE conrelid=format('%I.%I',ns,tbl)::regclass AND contype='u' AND conname<>('tenant_id_'||tbl)
    LOOP
     EXECUTE format('ALTER TABLE %I.%I DROP CONSTRAINT %I',ns,tbl,c.conname);
@@ -76,7 +76,7 @@ BEGIN
     WHERE x.indrelid=format('%I.%I',ns,tbl)::regclass AND x.indisunique AND NOT EXISTS(SELECT 1 FROM pg_constraint WHERE conindid=i.oid)
    LOOP
     EXECUTE format('DROP INDEX %I.%I',ns,idx.relname);
-    EXECUTE regexp_replace(idx.def,' USING btree \\(',' USING btree (company_id, ');
+    EXECUTE replace(idx.def,' USING btree (',' USING btree (company_id, ');
    END LOOP;
    EXECUTE format('ALTER TABLE %I.%I ENABLE ROW LEVEL SECURITY, FORCE ROW LEVEL SECURITY',ns,tbl);
    EXECUTE format('CREATE POLICY company_isolation ON %I.%I USING (company_id=nullif(current_setting(''barstock.company_id'',true),'''')::bigint) WITH CHECK(company_id=nullif(current_setting(''barstock.company_id'',true),'''')::bigint)',ns,tbl);
