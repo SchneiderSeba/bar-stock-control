@@ -39,7 +39,7 @@ public final class DemoWorkspaceFilter extends OncePerRequestFilter {
             return;
         }
         var user = SecurityContextHolder.getContext().getAuthentication();
-        if (user == null || user.getAuthorities().stream().noneMatch(a -> a.getAuthority().equals("ROLE_ADMIN"))
+        if (user == null || user.getAuthorities().stream().noneMatch(a -> java.util.Set.of("ROLE_ADMIN","ROLE_COMPANY_ADMIN","ROLE_MASTER").contains(a.getAuthority()))
                 || (!control && !BUSINESS_PATH.matcher(path).matches())) {
             response.sendError(403, "Área de prueba reservada para administradores");
             return;

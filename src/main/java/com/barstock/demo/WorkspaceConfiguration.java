@@ -11,8 +11,8 @@ import java.sql.SQLException;
 @Configuration
 public class WorkspaceConfiguration {
     @Bean WorkspaceDataSource dataSource(DataSourceProperties properties,
-            @Value("${barstock.schema.versioned:false}") boolean versioned) throws SQLException {
-        var source = new WorkspaceDataSource(properties, versioned);
+            @Value("${barstock.schema.versioned:false}") boolean versioned, @Value("${barstock.multitenant:false}") boolean multitenant) throws SQLException {
+        var source = new WorkspaceDataSource(properties, versioned, multitenant);
         try {
             source.initialize();
             return source;
@@ -23,9 +23,9 @@ public class WorkspaceConfiguration {
     }
 
     @Bean HibernatePropertiesCustomizer versionedValidation(
-            @Value("${barstock.schema.versioned:false}") boolean versioned) {
+            @Value("${barstock.schema.versioned:false}") boolean versioned,@Value("${barstock.multitenant:false}") boolean multitenant) {
         return properties -> {
-            if (versioned) properties.put("hibernate.hbm2ddl.auto", "validate");
+            if (versioned || multitenant) properties.put("hibernate.hbm2ddl.auto", "validate");
         };
     }
 }

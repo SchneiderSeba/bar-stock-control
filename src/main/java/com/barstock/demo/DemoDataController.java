@@ -74,7 +74,7 @@ public class DemoDataController {
     @GetMapping
     public Status status() {
         workspace.requireDemo();
-        return new Status(users.findByEmail(SAMPLE_USER).isPresent());
+        return new Status(users.findByEmail(sampleEmail()).isPresent());
     }
 
     @PostMapping
@@ -123,7 +123,8 @@ public class DemoDataController {
         }
         tips.importShifts(period.id());
         var user = new AppUser();
-        user.setName("Cuenta de ejemplo (sin acceso)"); user.setEmail(SAMPLE_USER);
+        user.setName("Cuenta de ejemplo (sin acceso)"); user.setEmail(sampleEmail());
+        var scope=com.barstock.tenant.TenantContext.current(); if(scope!=null)user.setCompanyId(scope.companyId());
         user.setRole("USER"); user.setPasswordHash("disabled");
         users.save(user);
         return new Status(true);
@@ -136,6 +137,8 @@ public class DemoDataController {
         for (var table : TABLES) db.update("DELETE FROM " + WorkspaceDataSource.SCHEMA + "." + table);
         return new Status(false);
     }
+
+    private String sampleEmail(){var scope=com.barstock.tenant.TenantContext.current();return scope==null?SAMPLE_USER:"equipo.demo+"+scope.companyId()+"@example.invalid";}
 
     private Supplier supplier(String name, String email) {
         var supplier = new Supplier();

@@ -18,6 +18,7 @@ public final class WorkspaceDataSource extends AbstractDataSource implements Aut
     private final DataSourceProperties properties;
     private final HikariDataSource live;
     private final boolean versioned;
+    private final boolean multi;
     private HikariDataSource demoCoordination;
     private HikariDataSource demo;
     private volatile boolean liveSchemaChecked;
@@ -25,6 +26,11 @@ public final class WorkspaceDataSource extends AbstractDataSource implements Aut
     private final ReentrantReadWriteLock demoLock = new ReentrantReadWriteLock(true);
 
     WorkspaceDataSource(DataSourceProperties properties, boolean versioned) {
+        this(properties,versioned,false);
+    }
+
+    WorkspaceDataSource(DataSourceProperties properties, boolean versioned, boolean multi) {
+        this.multi=multi;
         this.properties = properties;
         this.versioned = versioned;
         this.live = pool();
@@ -41,7 +47,13 @@ public final class WorkspaceDataSource extends AbstractDataSource implements Aut
                 demoCoordination.setConnectionTimeout(3500);
             }
         }
-        if (versioned) WorkspaceSchemaMigrations.migrate(live, "public");
+        if(multi){
+            if(versioned)throw new SQLException("Multiempresa requiere migración administrativa separada");
+            try(var conn=live.getConnection()){com.barstock.tenant.TenantDatabase.validate(conn,"public");}
+            try(var conn=live.getConnection()){com.barstock.tenant.TenantDatabase.validate(conn,SCHEMA);}
+        }else {try(var conn=live.getConnection()){if("PostgreSQL".equals(conn.getMetaData().getDatabaseProductName())){try(var q=conn.prepareStatement("SELECT to_regclass('public.companies') IS NOT NULL");var r=q.executeQuery()){r.next();if(r.getBoolean(1))throw new SQLException("Multiempresa migrada; no iniciar en modo legado");}}}
+            if(versioned)WorkspaceSchemaMigrations.migrate(live,"public");
+        }
     }
 
     private HikariDataSource pool() {
@@ -57,6 +69,7 @@ public final class WorkspaceDataSource extends AbstractDataSource implements Aut
 
     private HikariDataSource initializeDemoPool() throws SQLException {
         if (demo != null) return demo;
+        if(multi){var candidate=pool();candidate.setSchema(SCHEMA);candidate.setMaximumPoolSize(4);candidate.setMinimumIdle(0);try(var c=checked(candidate.getConnection())){com.barstock.tenant.TenantDatabase.validate(c,SCHEMA);}catch(SQLException e){candidate.close();throw e;}demo=candidate;return demo;}
         try (var conn = getConnection(); var check = conn.prepareStatement(
                 "SELECT schema_name FROM information_schema.schemata WHERE schema_name = ?")) {
             check.setString(1, SCHEMA);
@@ -156,19 +169,21 @@ public final class WorkspaceDataSource extends AbstractDataSource implements Aut
     }
 
     @Override public Connection getConnection() throws SQLException {
-        if (Boolean.TRUE.equals(demoRequest.get())) return checked(demoPool().getConnection());
+        if (Boolean.TRUE.equals(demoRequest.get())) return scoped(checked(demoPool().getConnection()));
         var connection = live.getConnection();
-        if (liveSchemaChecked) return connection;
+        if (liveSchemaChecked) return scoped(connection);
         boolean valid = false;
         try {
             if (SCHEMA.equals(connection.getSchema())) throw new SQLException("Live connection must not use the test schema");
             liveSchemaChecked = true;
             valid = true;
-            return connection;
+            return scoped(connection);
         } finally {
             if (!valid) connection.close();
         }
     }
+
+    private Connection scoped(Connection c)throws SQLException{return multi?com.barstock.tenant.TenantDatabase.scope(c):c;}
 
     @Override public Connection getConnection(String user, String password) throws SQLException {
         throw new java.sql.SQLFeatureNotSupportedException("Use configured workspace credentials");

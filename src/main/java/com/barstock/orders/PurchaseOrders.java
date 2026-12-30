@@ -69,10 +69,12 @@ public class PurchaseOrders {
         this.calendar=calendar;this.json=json;this.mail=mail;this.tx=tx;
     }
 
+    private String replyTo(){var scope=com.barstock.tenant.TenantContext.current();return workspace.isDemo()?"":scope==null?mail.defaultReplyTo():scope.replyTo();}
     private String disabledReason(){
+        if(com.barstock.tenant.TenantContext.current()!=null && com.barstock.tenant.TenantContext.current().master())return "Envío deshabilitado en modo soporte.";
         return workspace.isDemo()?"Área de prueba: nunca se envían correos a proveedores.":mail.disabledReason();
     }
-    public Settings settings(){return new Settings(calendar.today(),workspace.isDemo()?disabledReason():mail.availabilityReason(),workspace.isDemo()?"":mail.defaultReplyTo());}
+    public Settings settings(){return new Settings(calendar.today(),disabledReason()!=null?disabledReason():mail.availabilityReason(),replyTo());}
     public List<InvoiceOption> catalog(Long supplierId){
         if(!suppliers.existsById(supplierId))throw notFound();
         return options(supplierId);
@@ -109,7 +111,7 @@ public class PurchaseOrders {
                 if(intent.deliveryDate().isBefore(calendar.today()))throw bad("La entrega no puede ser anterior a hoy.");
                 var location=locations.lockById(intent.locationId()).orElseThrow(()->bad("La localización no está disponible."));
                 // Use the configured manager address, without hardcoding it or reading it from the browser.
-                String configured=workspace.isDemo()?"":mail.defaultReplyTo();
+                String configured=replyTo();
                 String replyTo=OrderMail.validEmail(configured)?configured:intent.replyTo();
                 if(!OrderMail.validEmail(replyTo))throw bad("Revisa el email de contacto del Bar Manager.");
                 if(!OrderMail.validEmail(supplier.getEmail()))throw bad("Configura un email válido para este proveedor antes de crear el pedido.");
@@ -145,7 +147,7 @@ public class PurchaseOrders {
         }
     }
 
-    public Details get(String id){var o=find(id);return details(o,o.getStatus()==PurchaseOrder.Status.DRAFT&&!workspace.isDemo()?mail.availabilityReason():disabledReason());}
+    public Details get(String id){var o=find(id);return details(o,o.getStatus()==PurchaseOrder.Status.DRAFT&&disabledReason()==null?mail.availabilityReason():disabledReason());}
     public Page list(int page){
         if(page<0||page>100000)throw bad("Página inválida.");
         var slice=orders.recent(PageRequest.of(page,25));
