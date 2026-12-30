@@ -53,3 +53,5 @@ La navegación ADMIN incluye Localización (`/locations`); su API `/api/location
 
 ### Aislamiento multiempresa (modo migrado)
 Las consultas y escrituras de este módulo pasan por el contexto autenticado y las políticas RLS de PostgreSQL, incluidas las relaciones y los datos de prueba. Los identificadores de otra empresa no dan acceso. Consulte [Multiempresa y migración](../multiempresa/README.md); la activación requiere ensayo y asignación explícita de los datos existentes.
+
+El modo BARSTOCK_MAINTENANCE=true devuelve 503 sin tocar registros y mantiene GET /api/health para el corte controlado (ver guía multiempresa).

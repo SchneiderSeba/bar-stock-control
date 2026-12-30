@@ -23,3 +23,6 @@
 
 ## Archivos
 tenant/ (servicio, controlador, filtro, contexto y conexión), WorkspaceDataSource, AuthController, SecurityConfig, Companies.tsx, companyScope.ts, Auth.tsx, database/multi-tenant/. Flujo: sesión -> filtro de identidad -> contexto de empresa -> conexión runtime -> RLS -> respuesta. La API sólo usa parámetros de selección en modo MASTER con motivo explícito.
+
+### Ventana de mantenimiento
+Activar BARSTOCK_MAINTENANCE=true antes del respaldo final. El filtro detiene todas las solicitudes salvo GET /api/health antes de autenticación o acceso a datos; verificar 503 y que el despliegue anterior ya no sirve tráfico. Migrar y provisionar la cuenta Master y el rol PostgreSQL restringido. Configurar las credenciales de dicho rol y BARSTOCK_MULTI_TENANT=true antes de levantar el nuevo despliegue. Desactivar mantenimiento sólo tras verificar arranque, políticas RLS y datos. Nunca devolver el rol propietario al runtime de una base multiempresa.

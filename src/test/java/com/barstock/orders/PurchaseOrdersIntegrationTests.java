@@ -26,7 +26,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class PurchaseOrdersIntegrationTests {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
-    @Autowired BusinessCalendar calendar;
+    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean BusinessCalendar calendar;
     @Autowired com.barstock.repository.PurchaseOrderRepository orders;
     @MockitoBean OrderMail mail;
 
@@ -227,6 +227,40 @@ class PurchaseOrdersIntegrationTests {
         mvc.perform(post("/api/locations").with(user("ordinary").roles("USER")).with(csrf()).contentType(MediaType.APPLICATION_JSON)
             .content("{\"name\":\"X\",\"address\":\"Y\"}")).andExpect(status().isForbidden());
     }
+    @Test void expiredDraftAtDublinMidnightCannotSendAndFreshDraftKeepsOriginalDocuments()throws Exception{
+        doReturn(java.time.Instant.parse("2026-12-29T23:59:44Z")).when(calendar).now();
+        mvc.perform(get("/api/purchase-orders/business-date"))
+            .andExpect(status().isOk()).andExpect(header().string("Cache-Control","no-store"))
+            .andExpect(jsonPath("$.today").value("2026-12-29")).andExpect(jsonPath("$.millisecondsUntilNextDay").value(16000));
+        long a=supplier("Midnight supplier A").get("id").asLong(),b=supplier("Midnight supplier B").get("id").asLong();
+        long product=product(a,b,"PO-MIDNIGHT");var input=request(a,product).put("deliveryDate","2026-12-29");
+        line(input,product,"001-A","2","10");var old=create(input);String id=old.path("id").asText();
+        byte[] oldPdf=mvc.perform(get("/api/purchase-orders/"+id+"/documents/pdf")).andReturn().getResponse().getContentAsByteArray();
+        doReturn(java.time.Instant.parse("2026-12-30T00:00:04Z")).when(calendar).now();
+        mvc.perform(get("/api/purchase-orders/business-date"))
+            .andExpect(jsonPath("$.today").value("2026-12-30")).andExpect(jsonPath("$.millisecondsUntilNextDay").value(86396000));
+        mvc.perform(post("/api/purchase-orders/"+id+"/send").with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"confirmed\":true,\"expectedRecipient\":\"supplier@example.invalid\"}")).andExpect(status().isBadRequest());
+        verify(mail,never()).send(any(),anyString(),any(),any());
+        var duplicate=input.deepCopy().put("requestId",UUID.randomUUID().toString()).put("deliveryDate","2026-12-30");
+        var next=create(duplicate);assertNotEquals(id,next.path("id").asText());assertNotEquals(old.path("order").path("number").asText(),next.path("order").path("number").asText());
+        assertEquals("DRAFT",next.path("status").asText());assertEquals("2026-12-30",next.path("order").path("deliveryDate").asText());
+        mvc.perform(get("/api/purchase-orders/"+id)).andExpect(jsonPath("$.status").value("DRAFT"))
+            .andExpect(jsonPath("$.order.deliveryDate").value("2026-12-29"));
+        assertArrayEquals(oldPdf,mvc.perform(get("/api/purchase-orders/"+id+"/documents/pdf")).andReturn().getResponse().getContentAsByteArray());
+        verify(mail,never()).send(any(),anyString(),any(),any());
+        mvc.perform(get("/api/purchase-orders/business-date").with(user("ordinary").roles("USER"))).andExpect(status().isForbidden());
+    }
+
+    @Test void businessDateUsesActualDublinDstRollover()throws Exception{
+        doReturn(java.time.Instant.parse("2026-03-29T00:00:00Z")).when(calendar).now();
+        mvc.perform(get("/api/purchase-orders/business-date")).andExpect(jsonPath("$.today").value("2026-03-29"))
+            .andExpect(jsonPath("$.millisecondsUntilNextDay").value(23*60*60*1000));
+        doReturn(java.time.Instant.parse("2026-10-24T23:00:00Z")).when(calendar).now();
+        mvc.perform(get("/api/purchase-orders/business-date")).andExpect(jsonPath("$.today").value("2026-10-25"))
+            .andExpect(jsonPath("$.millisecondsUntilNextDay").value(25*60*60*1000));
+    }
+
     @Test void demoNeverAllowsSmtpEvenWhenEnabled()throws Exception{
         mvc.perform(get("/api/purchase-orders/settings").header("X-BarStock-Workspace","demo")).andExpect(status().isOk())
             .andExpect(jsonPath("$.disabledReason").value("Área de prueba: nunca se envían correos a proveedores."));
