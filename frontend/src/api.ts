@@ -16,7 +16,7 @@ export async function request<T>(path:string,options:RequestInit={}):Promise<T>{
  }
  const response=await fetch(`/api${path}`,{...options,headers,credentials:'same-origin'})
  if(!response.ok){
-  if(response.status===401 && !path.startsWith('/auth/')) window.dispatchEvent(new Event('session-expired'))
+  if(response.status===401 && (!path.startsWith('/auth/')||path==='/auth/password')) window.dispatchEvent(new Event('session-expired'))
   const error=await response.json().catch(()=>({}))
   throw new ApiError(error.message || (response.status===400?'Revisa los datos del formulario.':response.status===413?'La imagen debe pesar como máximo 2 MB.':'No se pudo completar la operación.'), response.status)
  }

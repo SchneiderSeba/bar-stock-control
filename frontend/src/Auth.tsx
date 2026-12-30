@@ -40,10 +40,60 @@ export function Account({user,onLogout}:{user:User;onLogout:()=>void}){
  async function password(e:FormEvent<HTMLFormElement>){e.preventDefault();const form=e.currentTarget,data=new FormData(form);setError('');setMessage('');if(data.get('new')!==data.get('confirm')){setError('Las contraseñas no coinciden.');return}setBusy(true);try{await auth.password(String(data.get('current')),String(data.get('new')));form.reset();setMessage('Contraseña actualizada.')}catch(e){setError(e instanceof Error?e.message:'Error')}finally{setBusy(false)}}
  return <><div className="account-actions"><div><strong>{user.name}</strong><small>{user.role==='MASTER'?'Master':['ADMIN','COMPANY_ADMIN'].includes(user.role)?'Administrador':'Usuario'}</small></div><button className="ghost" onClick={()=>setOpen(true)}>Mi cuenta</button><button className="ghost" disabled={busy} onClick={logout}>Salir</button></div>{error&&!open&&<div className="error">{error}</div>}{open&&<div className="modal-backdrop"><section className="modal"><div className="modal-head"><h2>Mi cuenta</h2><button onClick={()=>{setOpen(false);setError('');setMessage('')}} aria-label="Cerrar">×</button></div><form onSubmit={password} className="form-grid"><p className="wide form-note">{user.email}</p>{error&&<div className="wide error" role="alert">{error}</div>}{message&&<p className="wide" role="status">{message}</p>}<label className="wide">Contraseña actual<input name="current" type="password" autoComplete="current-password" required/></label><label>Nueva contraseña<input name="new" type="password" autoComplete="new-password" minLength={12} maxLength={72} required/></label><label>Confirmar contraseña<input name="confirm" type="password" autoComplete="new-password" required/></label><button className="wide primary" disabled={busy}>Cambiar contraseña</button></form></section></div>}</>
 }
-export function Users({user}:{user?:User}){const [users,setUsers]=useState<User[]>([]),[error,setError]=useState('');const [busy,setBusy]=useState(false)
- const load=()=>auth.users().then(setUsers).catch(e=>setError(e.message))
+type AccountAction={target:User;kind:'activate'|'deactivate'|'recover'}
+export function Users({user}:{user?:User}){
+ const [users,setUsers]=useState<User[]>([]),[error,setError]=useState(''),[message,setMessage]=useState('')
+ const [busy,setBusy]=useState(false),[loading,setLoading]=useState(true),[action,setAction]=useState<AccountAction>()
+ const manage=!!user?.multiTenant&&!isTestWorkspace()
+ const activeAdmins=users.filter(u=>u.active!==false&&u.role==='COMPANY_ADMIN').length
+ const load=async()=>{setLoading(true);try{setUsers(await auth.users())}catch(e){setError((e as Error).message);setUsers([])}finally{setLoading(false)}}
  useEffect(()=>{void load()},[])
- async function create(e:FormEvent<HTMLFormElement>){e.preventDefault();const f=e.currentTarget,d=new FormData(f);setBusy(true);setError('')
-  try{await request('/admin/users',{method:'POST',body:JSON.stringify({name:d.get('name'),email:d.get('email'),role:d.get('role'),password:d.get('password')})});f.reset();await load()}catch(e){setError((e as Error).message)}finally{setBusy(false)}
+ async function create(e:FormEvent<HTMLFormElement>){e.preventDefault();const f=e.currentTarget,d=new FormData(f);setBusy(true);setError('');setMessage('')
+  try{await request('/admin/users',{method:'POST',body:JSON.stringify({name:d.get('name'),email:d.get('email'),role:d.get('role'),password:d.get('password')})});f.reset();setMessage('Cuenta creada. Comparte la contraseña temporal de manera segura.');await load()}catch(e){setError((e as Error).message)}finally{setBusy(false)}
  }
- return <>{error&&<div className="error">{error}</div>}{user?.multiTenant&&!isTestWorkspace()&&<section className="panel"><h2>Crear cuenta de la empresa</h2><form className="form-grid" onSubmit={create}><label>Nombre<input name="name" required/></label><label>Email<input name="email" type="email" required/></label><label>Rol<select name="role"><option value="USER">Usuario</option><option value="COMPANY_ADMIN">Administrador</option></select></label><label>Contraseña temporal<input name="password" type="password" minLength={12} maxLength={72} required autoComplete="new-password"/></label><button disabled={busy} className="primary">Crear cuenta</button></form></section>}<div className="table-wrap"><table><thead><tr><th>Nombre</th><th>Email</th><th>Rol</th></tr></thead><tbody>{users.map(u=><tr key={u.id}><td>{u.name}</td><td>{u.email}</td><td>{['ADMIN','COMPANY_ADMIN'].includes(u.role)?'Administrador':'Usuario'}</td></tr>)}</tbody></table></div></>}
+ async function update(e:FormEvent<HTMLFormElement>){
+  e.preventDefault();if(!action||busy)return
+  const form=e.currentTarget,d=new FormData(form),reason=String(d.get('reason')||'').trim()
+  setError('');setMessage('')
+  if(reason.length<5){setError('Indica un motivo de al menos cinco caracteres.');return}
+  if(action.kind==='recover'&&d.get('temporaryPassword')!==d.get('confirm')){setError('Las contraseñas no coinciden.');return}
+  setBusy(true)
+  try{
+   if(action.kind==='recover'){
+    await request(`/admin/users/${action.target.id}/reset-password`,{method:'POST',body:JSON.stringify({temporaryPassword:d.get('temporaryPassword'),reason})})
+    setMessage('Contraseña temporal actualizada. Las sesiones anteriores han sido revocadas; comparte la contraseña de forma segura.')
+   }else{
+    await request(`/admin/users/${action.target.id}/active`,{method:'PUT',body:JSON.stringify({active:action.kind==='activate',reason})})
+    setMessage(action.kind==='activate'?'Cuenta reactivada. Requiere un nuevo inicio de sesión.':'Cuenta desactivada. Sus sesiones han sido revocadas.')
+   }
+   form.reset();setAction(undefined);await load()
+  }catch(e){setError((e as Error).message)}finally{setBusy(false)}
+ }
+ return <>
+ {!action&&error&&<div className="error" role="alert">{error} <button type="button" className="secondary" disabled={loading||busy} onClick={()=>{setError('');void load()}}>Reintentar lista</button></div>}
+ {message&&<p role="status">{message}</p>}
+ {manage&&<section className="panel"><h2>Crear cuenta de la empresa</h2><form className="form-grid" onSubmit={create}><label>Nombre<input name="name" required/></label><label>Email<input name="email" type="email" required/></label><label>Rol<select name="role"><option value="USER">Usuario</option><option value="COMPANY_ADMIN">Administrador</option></select></label><label>Contraseña temporal<input name="password" type="password" minLength={12} maxLength={72} required autoComplete="new-password"/></label><button disabled={busy||loading} className="primary">Crear cuenta</button></form></section>}
+ {loading&&<p role="status">Cargando cuentas…</p>}
+ <div className="table-wrap"><table><thead><tr><th>Nombre</th><th>Email</th><th>Rol</th>{manage&&<><th>Estado</th><th>Acciones</th></>}</tr></thead><tbody>
+ {users.map(u=>{
+  const lastAdmin=u.active!==false&&u.role==='COMPANY_ADMIN'&&activeAdmins<=1
+  const self=u.id===user?.id
+  return <tr key={u.id}><td>{u.name}</td><td>{u.email}</td><td>{['ADMIN','COMPANY_ADMIN'].includes(u.role)?'Administrador':'Usuario'}</td>{manage&&<><td>{u.active===false?'Desactivada':u.mustChangePassword?'Activa · contraseña temporal':'Activa'}</td><td>
+   {self?<small>Tu cuenta</small>:<>
+    <button type="button" className="secondary" disabled={busy||loading||lastAdmin} title={lastAdmin?'Debe quedar un administrador activo':undefined} onClick={()=>{setError('');setAction({target:u,kind:u.active===false?'activate':'deactivate'})}}>{u.active===false?'Reactivar':'Desactivar'}</button>{' '}
+    <button type="button" className="secondary" disabled={busy||loading} onClick={()=>{setError('');setAction({target:u,kind:'recover'})}}>Restablecer contraseña</button>
+   </>}
+  </td></>}</tr>
+ })}
+ </tbody></table></div>
+ {action&&<div className="modal-backdrop"><section className="modal" role="dialog" aria-modal="true" aria-labelledby="account-action-title"><div className="modal-head"><h2 id="account-action-title">{action.kind==='recover'?'Restablecer contraseña':action.kind==='activate'?'Reactivar cuenta':'Desactivar cuenta'}</h2><button disabled={busy} onClick={()=>{setAction(undefined);setError('')}} aria-label="Cerrar">×</button></div>
+ <form key={action.target.id+action.kind} className="form-grid" onSubmit={update}>
+  <p className="wide">{action.target.name} ({action.target.email})</p>
+  <p className="wide form-note">{action.kind==='recover'?'Se revocarán las sesiones y deberá cambiar la contraseña temporal en su próximo inicio de sesión. Una cuenta desactivada seguirá desactivada.':action.kind==='activate'?'Podrá volver a iniciar sesión con su contraseña vigente.':'Perderá acceso a la aplicación. Su historial permanecerá intacto.'}</p>
+  {error&&<div className="wide error" role="alert">{error}</div>}
+  {action.kind==='recover'&&<><label className="wide">Nueva contraseña temporal<input name="temporaryPassword" type="password" required minLength={12} maxLength={72} autoComplete="new-password"/></label><label className="wide">Confirmar contraseña temporal<input name="confirm" type="password" required minLength={12} maxLength={72} autoComplete="new-password"/></label></>}
+  <label className="wide">Motivo (sin contraseñas)<input name="reason" required minLength={5} maxLength={250}/></label>
+  <button className="secondary" type="button" disabled={busy} onClick={()=>{setAction(undefined);setError('')}}>Cancelar</button><button type="submit" className="primary" disabled={busy}>{busy?'Guardando…':'Confirmar'}</button>
+ </form></section></div>}
+ </>
+}
