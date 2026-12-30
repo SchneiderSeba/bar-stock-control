@@ -196,8 +196,11 @@ class PurchaseOrdersIntegrationTests {
         assertEquals("2 Changed Street",fresh.path("order").path("deliveryAddress").asText());
         assertTrue(fresh.path("destinationChangedReason").isNull());
         verify(mail,never()).send(any(),anyString(),any(),any());
+        String receipt=UUID.randomUUID().toString();
+        when(mail.send(any(),anyString(),any(),any())).thenReturn(receipt);
         mvc.perform(post("/api/purchase-orders/"+fresh.path("id").asText()+"/send").with(csrf()).contentType(MediaType.APPLICATION_JSON)
-            .content("{\"confirmed\":true,\"expectedRecipient\":\"new@example.invalid\"}")).andExpect(jsonPath("$.status").value("SENT"));
+            .content("{\"confirmed\":true,\"expectedRecipient\":\"new@example.invalid\"}")).andExpect(jsonPath("$.status").value("SENT"))
+            .andExpect(jsonPath("$.providerMessageId").value(receipt)).andExpect(jsonPath("$.deliveryStatus").value("ACCEPTED"));
         verify(mail,times(1)).send(any(),anyString(),any(),any());
         mvc.perform(get("/api/purchase-orders/"+id)).andExpect(jsonPath("$.status").value("DRAFT"))
             .andExpect(jsonPath("$.order.recipient").value("supplier@example.invalid"))
