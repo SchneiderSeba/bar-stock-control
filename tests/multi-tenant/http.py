@@ -34,6 +34,17 @@ ca('/master/companies',expect=403)
 sa=ca('/suppliers','POST',{'name':'Same supplier'},expect=201)
 sb=cb('/suppliers','POST',{'name':'Same supplier'},expect=201)
 assert sa['id']!=sb['id']
+def product(supplier):
+    return {'sku':'SKU-A','name':'Same product','category':'Beer','unit':'bottle','minimumStock':1,'sellingPrice':3,'supplierId':supplier,'active':True,'kegSizeLitres':None,'supplierSkus':[{'supplierId':supplier,'sku':'VENDOR-A'}],'volumeMl':330}
+pa=ca('/products','POST',product(sa['id']),expect=201)
+pb=cb('/products','POST',product(sb['id']),expect=201)
+assert pa['id']!=pb['id']
+cb('/products/'+str(pa['id']),expect=404)
+cb('/products/'+str(pa['id'])+'/image',expect=404)
+cb('/products/'+str(pa['id']),'PUT',product(sb['id']),expect=404)
+ca('/suppliers/'+str(sb['id']),'PUT',{'name':'Forbidden'},expect=404)
+assert [x['id'] for x in ca('/products')]==[pa['id']]
+assert [x['id'] for x in cb('/products')]==[pb['id']]
 assert [x['id'] for x in ca('/suppliers')]==[sa['id']]
 assert [x['id'] for x in cb('/suppliers')]==[sb['id']]
 ca('/suppliers',headers={'X-BarStock-Company':str(b['id'])},expect=403)

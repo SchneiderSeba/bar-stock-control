@@ -159,3 +159,4 @@ jobs:
           done
           if ! python3 tests/multi-tenant/http.py; then tail -150 /tmp/barstock-ci.log; exit 1; fi
           PGPASSWORD=barstock_ci psql -h 127.0.0.1 -U postgres -d barstock_ci -v ON_ERROR_STOP=1 -c "SELECT 1/(CASE WHEN count(*)>0 THEN 1 ELSE 0 END) FROM company_audit WHERE action='UPDATE' AND table_name='public.suppliers' AND old_data->>'name'='Same supplier' AND new_data->>'name'='Changed by support';"
+          PGPASSWORD=runtime_ci_fixture psql -h 127.0.0.1 -U barstock_runtime -d barstock_ci -f tests/multi-tenant/rls.sql

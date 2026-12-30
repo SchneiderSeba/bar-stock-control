@@ -62,10 +62,10 @@ BEGIN
    EXECUTE format('ALTER TABLE %I.%I ALTER COLUMN company_id SET NOT NULL, ALTER COLUMN company_id SET DEFAULT nullif(current_setting(''barstock.company_id'',true),'''')::bigint',ns,tbl);
    IF tbl<>'app_users' THEN EXECUTE format('ALTER TABLE %I.%I ADD CONSTRAINT company_fk FOREIGN KEY (company_id) REFERENCES public.companies(id)',ns,tbl); END IF;
    EXECUTE format('CREATE INDEX tenant_company_idx_%s ON %I.%I(company_id)',tbl,ns,tbl);
-   EXECUTE format('ALTER TABLE %I.%I ADD CONSTRAINT tenant_id_unique UNIQUE(company_id,id)',ns,tbl);
+   EXECUTE format('ALTER TABLE %I.%I ADD CONSTRAINT %I UNIQUE(company_id,id)',ns,tbl,'tenant_id_'||tbl);
    -- Tenant-local natural keys. Primary keys remain globally unique.
    FOR c IN SELECT conname,regexp_replace(pg_get_constraintdef(oid),'^UNIQUE *\\(','') AS cols
-     FROM pg_constraint WHERE conrelid=format('%I.%I',ns,tbl)::regclass AND contype='u' AND conname<>'tenant_id_unique'
+     FROM pg_constraint WHERE conrelid=format('%I.%I',ns,tbl)::regclass AND contype='u' AND conname<>('tenant_id_'||tbl)
    LOOP
     EXECUTE format('ALTER TABLE %I.%I DROP CONSTRAINT %I',ns,tbl,c.conname);
     EXECUTE format('ALTER TABLE %I.%I ADD CONSTRAINT %I UNIQUE(company_id,%s',ns,tbl,c.conname,c.cols);
