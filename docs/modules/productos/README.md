@@ -59,3 +59,7 @@ La unidad se asigna al dar de alta el producto (formulario individual, carga mú
 ## Pedidos de compra
 
 Los [pedidos de compra](../pedidos/README.md) consultan productos activos y SKU por proveedor, respetan la unidad de compra existente, y solicitan precio unitario confirmado por oferta. Crear o enviar un pedido no afecta stock.
+
+
+### Aislamiento multiempresa (modo migrado)
+Las consultas y escrituras de este módulo pasan por el contexto autenticado y las políticas RLS de PostgreSQL, incluidas las relaciones y los datos de prueba. Los identificadores de otra empresa no dan acceso. Consulte [Multiempresa y migración](../multiempresa/README.md); la activación requiere ensayo y asignación explícita de los datos existentes.

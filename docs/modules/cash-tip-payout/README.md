@@ -48,3 +48,7 @@ la pantalla conserva el flujo de confirmación.
 `POST /api/tips/periods` conserva el inicio en lunes y los 14 días. Antes de buscar solapamientos, toma un bloqueo de fila de la base (`tip_period_creation_lock`, id 1) dentro de la misma transacción; luego busca los inicios en el rango inclusivo de ±13 días usando la clave de fecha. Si dos altas comparten días, una sola se registra y la otra obtiene el error de solapamiento existente. Un inicio a 14 días no se solapa. Real y prueba bloquean su propia tabla, y no se cambian períodos históricos en la migración.
 
 Las escrituras de caja, horas e importación y la confirmación toman el mismo bloqueo de fila del período antes de consultar su estado: una edición que termina primero forma parte de la confirmación; si la confirmación termina primero, la edición se rechaza y el desglose registrado queda intacto. Marcar un período como pagado sigue sin mover dinero.
+
+
+### Aislamiento multiempresa (modo migrado)
+Las consultas y escrituras de este módulo pasan por el contexto autenticado y las políticas RLS de PostgreSQL, incluidas las relaciones y los datos de prueba. Los identificadores de otra empresa no dan acceso. Consulte [Multiempresa y migración](../multiempresa/README.md); la activación requiere ensayo y asignación explícita de los datos existentes.

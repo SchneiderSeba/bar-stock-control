@@ -41,6 +41,9 @@ flowchart LR
 
 Código: [PurchaseOrders.tsx](../../../frontend/src/PurchaseOrders.tsx), [PurchaseOrders.java](../../../src/main/java/com/barstock/orders/PurchaseOrders.java), [OrderMail.java](../../../src/main/java/com/barstock/orders/OrderMail.java), [email-service](../../../email-service/README.md). Pruebas Java/H2/PostgreSQL y Node con proveedor ficticio.
 
+
+### Aislamiento multiempresa (modo migrado)
+Las consultas y escrituras de este módulo pasan por el contexto autenticado y las políticas RLS de PostgreSQL, incluidas las relaciones y los datos de prueba. Los identificadores de otra empresa no dan acceso. Consulte [Multiempresa y migración](../multiempresa/README.md); la activación requiere ensayo y asignación explícita de los datos existentes.
 ### Borradores vencidos y nueva fecha
 
 `GET /api/purchase-orders/business-date` (solo ADMIN, sin caché) devuelve la fecha vigente de Dublín y el tiempo hasta su próxima medianoche, calculados con el mismo reloj del backend. La interfaz la revalida al abrir, recuperar foco/visibilidad y al vencer el plazo (máximo 60 s de validez), sin usar la zona del navegador ni consultar Resend para conocer la fecha. Una fecha desconocida impide crear/enviar; una fecha de entrega anterior a hoy se muestra como **Vencido · no enviado** en historial y vista previa del borrador. El servidor mantiene su validación de fecha tanto antes de consultar el correo como bajo bloqueo antes del intento de envío, para cubrir carreras de medianoche.

@@ -9,3 +9,5 @@ Este índice describe la implementación actual. Cada README incluye rutas de in
 | General Management | [Dashboard general](./dashboard-general/README.md) · [Turnos y horas](./turnos/README.md) · [Empleados](./empleados/README.md) · [Cash Tip Payout](./cash-tip-payout/README.md) |
 
 Los enlaces a archivos de código son relativos a estos documentos. PostgreSQL se usa con el perfil `postgres`; el perfil por defecto usa H2 en memoria. Hibernate tiene `ddl-auto: update` en ambos perfiles. Los scripts de `database/migrations` son históricos y no sustituyen una migración nueva de los cambios actuales.
+
+- [Multiempresa y control de acceso](multiempresa/README.md)

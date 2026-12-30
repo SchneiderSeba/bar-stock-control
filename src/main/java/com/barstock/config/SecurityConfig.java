@@ -24,24 +24,26 @@ public class SecurityConfig {
                 .password(u.getPasswordHash()).roles(u.getRole()).build())
                 .orElseThrow(() -> new UsernameNotFoundException("Usuario no encontrado"));
     }
-    @Bean SecurityFilterChain securityFilterChain(HttpSecurity http, SecurityContextRepository contexts, WorkspaceDataSource dataSource) throws Exception {
+    @Bean SecurityFilterChain securityFilterChain(HttpSecurity http, SecurityContextRepository contexts, WorkspaceDataSource dataSource, com.barstock.tenant.Companies companies, UserRepository users) throws Exception {
         return http.securityContext(c -> c.securityContextRepository(contexts))
                 .authorizeHttpRequests(a -> a
                         .dispatcherTypeMatchers(DispatcherType.FORWARD, DispatcherType.ERROR).permitAll()
-                        .requestMatchers("/api/auth/csrf", "/api/auth/login", "/api/auth/register", "/api/health").permitAll()
-                        .requestMatchers("/api/admin/**", "/api/purchase-orders/**", "/api/purchase-orders", "/api/locations", "/api/locations/**").hasRole("ADMIN")
+                        .requestMatchers("/api/auth/config", "/api/auth/csrf", "/api/auth/login", "/api/auth/register", "/api/health").permitAll()
+                        .requestMatchers("/api/master/**").hasRole("MASTER")
+                        .requestMatchers("/api/admin/**", "/api/purchase-orders/**", "/api/purchase-orders", "/api/locations", "/api/locations/**").hasAnyRole("ADMIN","COMPANY_ADMIN","MASTER")
                         .requestMatchers("/api/**").authenticated()
                         .anyRequest().permitAll())
                 .exceptionHandling(e -> e
                         .authenticationEntryPoint((req, res, ex) -> {
-                            res.setStatus(401); res.setContentType("application/json");
+                            res.setStatus(401); res.setContentType("application/json"); res.setCharacterEncoding("UTF-8");
                             res.getWriter().write("{\"message\":\"Inicia sesión para continuar\"}");
                         })
                         .accessDeniedHandler((req, res, ex) -> {
-                            res.setStatus(403); res.setContentType("application/json");
+                            res.setStatus(403); res.setContentType("application/json"); res.setCharacterEncoding("UTF-8");
                             res.getWriter().write("{\"message\":\"Acceso denegado o sesión de formulario expirada\"}");
                         }))
-                .addFilterAfter(new DemoWorkspaceFilter(dataSource), AuthorizationFilter.class)
+                .addFilterAfter(new com.barstock.tenant.TenantFilter(companies,users), AuthorizationFilter.class)
+                .addFilterAfter(new DemoWorkspaceFilter(dataSource), com.barstock.tenant.TenantFilter.class)
                 .logout(l -> l.disable()).build();
     }
 }

@@ -143,7 +143,7 @@ public class ApiController {
         Product p = product(id);
         if (p.getImageData() == null) throw notFound("Image");
         return ResponseEntity.ok().contentType(MediaType.parseMediaType(p.getImageContentType()))
-                .header("Cache-Control", "private, no-cache").body(p.getImageData());
+                .header("Cache-Control", "private, no-store").body(p.getImageData());
     }
     @PostMapping(value = "/products/{id}/image", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
     public Product uploadImage(@PathVariable Long id, @RequestParam("file") MultipartFile file) throws IOException {

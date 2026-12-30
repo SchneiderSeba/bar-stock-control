@@ -111,3 +111,7 @@ En caso de fallo de refresco tras una escritura confirmada, el reintento repite 
 Los datos de planificación usan un ámbito semanal independiente; los turnos registrados y
 objetivos conservan su ámbito mensual de consulta. No se copian datos entre ambos modelos
 ni se modifica el cálculo o importación de propinas.
+
+
+### Aislamiento multiempresa (modo migrado)
+Las consultas y escrituras de este módulo pasan por el contexto autenticado y las políticas RLS de PostgreSQL, incluidas las relaciones y los datos de prueba. Los identificadores de otra empresa no dan acceso. Consulte [Multiempresa y migración](../multiempresa/README.md); la activación requiere ensayo y asignación explícita de los datos existentes.

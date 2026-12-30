@@ -12,8 +12,9 @@ import java.math.BigDecimal;
 
 @Configuration
 public class DemoDataConfig {
-    @Bean CommandLineRunner demoData(ProductRepository products, SupplierRepository suppliers) {
+    @Bean CommandLineRunner demoData(ProductRepository products, SupplierRepository suppliers,@org.springframework.beans.factory.annotation.Value("${barstock.multitenant:false}") boolean multi) {
         return args -> {
+            if(multi)return;
             if (products.count() > 0) return;
             Supplier emerald = supplier("Emerald Drinks Ltd.", "Aoife Murphy", "orders@emeralddrinks.ie", "+353 1 555 0142", suppliers);
             Supplier craft = supplier("Dublin Craft Supply", "Liam Kelly", "sales@dublincraft.ie", "+353 1 555 0177", suppliers);

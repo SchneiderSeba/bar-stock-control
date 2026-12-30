@@ -85,3 +85,7 @@ idempotencia). La migración opcional V5 agrega identidad de operación, actor
 e índice único sin modificar movimientos históricos. Hibernate actualiza la
 estructura cuando Flyway está deshabilitado. En el área de prueba estos
 datos viven en su propio esquema, junto al libro de movimientos.
+
+
+### Aislamiento multiempresa (modo migrado)
+Las consultas y escrituras de este módulo pasan por el contexto autenticado y las políticas RLS de PostgreSQL, incluidas las relaciones y los datos de prueba. Los identificadores de otra empresa no dan acceso. Consulte [Multiempresa y migración](../multiempresa/README.md); la activación requiere ensayo y asignación explícita de los datos existentes.

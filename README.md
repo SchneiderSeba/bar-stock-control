@@ -435,3 +435,6 @@ Para bases MySQL existentes, aplica una sola vez `database/migrations/005_suppli
 ## Datos de prueba
 
 Con una cuenta administradora, abrí **Datos de prueba**, generá un juego ficticio y elegí **Entrar al área de prueba**. Cubre Bar Management y General Management; ambos dashboards usan los ejemplos. **Borrar todos los datos de prueba** limpia ese espacio, sin tocar los registros reales. Consultá la [documentación del módulo](docs/modules/datos-prueba/README.md).
+
+## Multiempresa (rama de integración)
+Consulte [arquitectura y procedimiento de migración](docs/modules/multiempresa/README.md). No habilitar en producción sin ensayar la restauración y verificar titularidad de registros.

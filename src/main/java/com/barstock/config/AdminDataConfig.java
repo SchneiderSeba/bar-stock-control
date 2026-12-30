@@ -12,8 +12,9 @@ import java.util.Locale;
 public class AdminDataConfig {
     @Bean CommandLineRunner adminUser(UserRepository users, PasswordEncoder encoder,
             @Value("${ADMIN_EMAIL:admin@barstock.app}") String email,
-            @Value("${ADMIN_PASSWORD:}") String password) {
+            @Value("${ADMIN_PASSWORD:}") String password,@Value("${barstock.multitenant:false}") boolean multi) {
         return args -> {
+            if(multi)return;
             String normalized = email.trim().toLowerCase(Locale.ROOT);
             if (users.findByEmail(normalized).isPresent()) return;
             if (password.isBlank()) return;
