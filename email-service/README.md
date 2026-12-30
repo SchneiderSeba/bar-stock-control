@@ -8,3 +8,9 @@ El contrato admite referencias nuevas `PO[0-9A-Z]{4}[0-9]{6}[A-Z]` y las histór
 
 ### Multiempresa
 El backend conserva el orden y destinatario dentro de su empresa y toma el contacto desde companies.reply_to; el servicio sigue siendo interno y compartido, y no resuelve datos de empresas por su cuenta. El modo soporte y demo no permiten enviar correos.
+
+### Consulta privada de estado (opcional)
+
+`POST /delivery-status` exige el mismo Bearer interno y recibe exclusivamente UUID de Resend, destinatario y asunto. No acepta una URL ni devuelve cuerpo del mensaje; consulta HTTPS GET fijo a Resend, verifica los tres campos y devuelve un estado normalizado. Límites: una consulta por segundo global por instancia, cuatro solicitudes simultáneas compartidas y timeout de 8 segundos; backend limita por pedido a una consulta/minuto. No se reintenta un envío desde este endpoint, incluso si hay un rebote. Funciona independientemente de `MAIL_SEND_ENABLED`.
+
+La API de consulta de Resend requiere una clave con Full access (https://resend.com/docs/dashboard/api-keys/permissions); la clave opcional dedicada `RESEND_STATUS_API_KEY` debe estar **solo** en el microservicio privado, no en el backend ni en el navegador (la clave actual de envío se conserva). Si el alcance adicional no es aceptable, dejarla sin configurar y reconciliar manualmente desde el dashboard. No se crea ninguna clave ni se activa automáticamente. Usar únicamente UUID de la orden y verificar coincidencia de asunto/destinatario; no volcar datos de Resend a logs. Una consulta no comprueba lectura humana y jamás autoriza reenvío automático.

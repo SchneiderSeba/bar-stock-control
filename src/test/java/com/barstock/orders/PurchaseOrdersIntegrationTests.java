@@ -118,6 +118,7 @@ class PurchaseOrdersIntegrationTests {
         String confirm="{\"confirmed\":true,\"expectedRecipient\":\"supplier@example.invalid\"}";
         mvc.perform(post(endpoint).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(confirm)).andExpect(status().isConflict());
         when(mail.disabledReason()).thenReturn(null);
+        when(mail.send(any(),anyString(),any(),any())).thenReturn(UUID.randomUUID().toString());
         mvc.perform(post(endpoint).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(confirm)).andExpect(jsonPath("$.status").value("SENT"));
         mvc.perform(post(endpoint).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(confirm)).andExpect(jsonPath("$.status").value("SENT"));
         var html=ArgumentCaptor.forClass(String.class);var csvSent=ArgumentCaptor.forClass(byte[].class);var pdfSent=ArgumentCaptor.forClass(byte[].class);
@@ -159,6 +160,52 @@ class PurchaseOrdersIntegrationTests {
         verify(mail,times(1)).send(any(),anyString(),any(),any());
     }
 
+    @Test void receiptPersistsAndDeliveryLookupNeverResends()throws Exception{
+        long a=supplier("Delivery supplier A").get("id").asLong(),b=supplier("Delivery supplier B").get("id").asLong();
+        long product=product(a,b,"PO-DELIVERY");var input=request(a,product);line(input,product,"001-A","1","2");
+        String id=create(input).get("id").asText(),receipt=UUID.randomUUID().toString();
+        String endpoint="/api/purchase-orders/"+id, confirm="{\"confirmed\":true,\"expectedRecipient\":\"supplier@example.invalid\"}";
+        when(mail.send(any(),anyString(),any(),any())).thenReturn(receipt);
+        mvc.perform(post(endpoint+"/send").with(csrf()).contentType(MediaType.APPLICATION_JSON).content(confirm))
+            .andExpect(jsonPath("$.deliveryStatus").value("ACCEPTED")).andExpect(jsonPath("$.providerMessageId").value(receipt));
+        mvc.perform(get(endpoint)).andExpect(jsonPath("$.providerMessageId").value(receipt));
+        mvc.perform(post(endpoint+"/delivery-status").with(user("ordinary").roles("USER")).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isForbidden());
+        mvc.perform(post(endpoint+"/delivery-status").with(csrf()).header("X-BarStock-Workspace","demo").contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isForbidden());
+        var base=calendar.now();doReturn(base).when(calendar).now();
+        when(mail.lookup(eq(receipt),any())).thenReturn(com.barstock.model.PurchaseOrder.DeliveryStatus.DELIVERED);
+        mvc.perform(post(endpoint+"/delivery-status").with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{}"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.deliveryStatus").value("DELIVERED"));
+        mvc.perform(post(endpoint+"/delivery-status").with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isTooManyRequests());
+        doReturn(base.plusSeconds(61)).when(calendar).now();
+        when(mail.lookup(eq(receipt),any())).thenThrow(new OrderMail.LookupFailure("lookup_unavailable"));
+        mvc.perform(post(endpoint+"/delivery-status").with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{}"))
+            .andExpect(jsonPath("$.deliveryStatus").value("DELIVERED")).andExpect(jsonPath("$.deliveryErrorCode").value("lookup_unavailable"));
+        doReturn(base.plusSeconds(122)).when(calendar).now();
+        doReturn(com.barstock.model.PurchaseOrder.DeliveryStatus.BOUNCED).when(mail).lookup(eq(receipt),any());
+        mvc.perform(post(endpoint+"/delivery-status").with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(jsonPath("$.deliveryStatus").value("BOUNCED"));
+        mvc.perform(post(endpoint+"/send").with(csrf()).contentType(MediaType.APPLICATION_JSON).content(confirm)).andExpect(jsonPath("$.status").value("SENT"));
+        verify(mail,times(1)).send(any(),anyString(),any(),any());
+    }
+
+    @Test void uncertainDispatchRequiresVerifiedReceipt()throws Exception{
+        long a=supplier("Reconcile supplier A").get("id").asLong(),b=supplier("Reconcile supplier B").get("id").asLong();
+        long product=product(a,b,"PO-RECONCILE");var input=request(a,product);line(input,product,"001-A","1","2");
+        String id=create(input).get("id").asText(),receipt=UUID.randomUUID().toString(),unknown=UUID.randomUUID().toString();
+        String endpoint="/api/purchase-orders/"+id,confirm="{\"confirmed\":true,\"expectedRecipient\":\"supplier@example.invalid\"}";
+        when(mail.send(any(),anyString(),any(),any())).thenThrow(new OrderMail.SendFailure("provider_uncertain",false));
+        mvc.perform(post(endpoint+"/send").with(csrf()).contentType(MediaType.APPLICATION_JSON).content(confirm)).andExpect(jsonPath("$.status").value("UNCERTAIN"));
+        var base=calendar.now();doReturn(base).when(calendar).now();
+        when(mail.lookup(eq(unknown),any())).thenThrow(new OrderMail.LookupFailure("receipt_unverified"));
+        mvc.perform(post(endpoint+"/delivery-status").with(csrf()).contentType(MediaType.APPLICATION_JSON).content(json.createObjectNode().put("messageId",unknown).toString()))
+            .andExpect(jsonPath("$.status").value("UNCERTAIN")).andExpect(jsonPath("$.providerMessageId").doesNotExist());
+        doReturn(base.plusSeconds(61)).when(calendar).now();
+        when(mail.lookup(eq(receipt),any())).thenReturn(com.barstock.model.PurchaseOrder.DeliveryStatus.DELIVERED);
+        mvc.perform(post(endpoint+"/delivery-status").with(csrf()).contentType(MediaType.APPLICATION_JSON).content(json.createObjectNode().put("messageId",receipt).toString()))
+            .andExpect(jsonPath("$.status").value("SENT")).andExpect(jsonPath("$.providerMessageId").value(receipt))
+            .andExpect(jsonPath("$.deliveryReconciledBy").value("orders-test@example.invalid"));
+        verify(mail,times(1)).send(any(),anyString(),any(),any());
+    }
+
     @Test void concurrentSendClaimsExactlyOnce() throws Exception {
         long a=supplier("Concurrent supplier A").get("id").asLong(),b=supplier("Concurrent supplier B").get("id").asLong();
         long product=product(a,b,"PO-CONCURRENT");var input=request(a,product);line(input,product,"001-A","1","2");
@@ -168,7 +215,7 @@ class PurchaseOrdersIntegrationTests {
         doAnswer(invocation->{
             entered.countDown();
             if(!release.await(10,java.util.concurrent.TimeUnit.SECONDS))throw new IllegalStateException("Test timeout");
-            return null;
+            return UUID.randomUUID().toString();
         }).when(mail).send(any(),anyString(),any(),any());
         var executor=java.util.concurrent.Executors.newFixedThreadPool(2);
         String endpoint="/api/purchase-orders/"+id+"/send";
@@ -198,7 +245,7 @@ class PurchaseOrdersIntegrationTests {
         mvc.perform(get("/api/purchase-orders/"+id+"/documents/pdf")).andExpect(status().isOk());
         verify(mail,never()).send(any(),anyString(),any(),any());
         when(mail.availabilityReason()).thenReturn(null);
-        doThrow(new OrderMail.SendFailure("busy",true)).doNothing().when(mail).send(any(),anyString(),any(),any());
+        when(mail.send(any(),anyString(),any(),any())).thenThrow(new OrderMail.SendFailure("busy",true)).thenReturn(UUID.randomUUID().toString());
         mvc.perform(post(endpoint).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(confirm))
             .andExpect(jsonPath("$.status").value("DRAFT")).andExpect(jsonPath("$.sendErrorCode").value("busy"));
         mvc.perform(post(endpoint).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(confirm))

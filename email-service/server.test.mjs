@@ -2,6 +2,7 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createServer} from './server.mjs';
 const token='synthetic-internal-token-not-a-real-secret';
+const receiptId='12345678-0000-4000-8000-000000000001';
 const order={number:'BS-00000000-0000-4000-8000-000000000001',recipient:'supplier@example.invalid',replyTo:'venue@example.invalid',
 subject:'New order from Example (Order #BS-00000000-0000-4000-8000-000000000001)',html:'<p>Example order</p>',
 csv:Buffer.from('index,product_code\r\n0,TEST').toString('base64'),pdf:Buffer.from('%PDF-1.7 synthetic').toString('base64')};
@@ -22,9 +23,9 @@ test('health is independent; configuration and authentication gates prevent call
  assert.equal(called,0);
 });
 test('sends exact attachments and reply-to through fixed endpoint and idempotency key',async t=>{
- let captured; const call=await run(t,{sendFetch:async (url,options)=>{captured={url,options};return new Response(JSON.stringify({id:'synthetic-receipt'}),{status:200});}});
+ let captured; const call=await run(t,{sendFetch:async (url,options)=>{captured={url,options};return new Response(JSON.stringify({id:receiptId}),{status:200});}});
  assert.equal((await call('/status')).status,200);
- const r=await call('/send',order);assert.equal(r.status,200);assert.equal((await r.json()).messageId,'synthetic-receipt');
+ const r=await call('/send',order);assert.equal(r.status,200);assert.equal((await r.json()).messageId,receiptId);
  assert.equal(captured.url,'https://api.resend.com/emails');assert.equal(captured.options.headers['Idempotency-Key'],'barstock-order/'+order.number);
  const body=JSON.parse(captured.options.body);assert.deepEqual(body.to,[order.recipient]);assert.deepEqual(body.reply_to,[order.replyTo]);
  assert.equal(body.from,'BarStock <orders@example.invalid>');assert.equal(body.attachments[0].content,order.csv);assert.equal(body.attachments[1].content,order.pdf);
@@ -44,7 +45,7 @@ test('provider rejection and ambiguous network failure are reported; health rema
  assert.equal((await call('/health')).status,200);
 });
 test('new PO references are accepted with exact filenames; legacy references remain supported',async t=>{
- let sent=[];const call=await run(t,{sendFetch:async(url,options)=>{sent.push({key:options.headers['Idempotency-Key'],body:JSON.parse(options.body)});return new Response(JSON.stringify({id:'synthetic'}),{status:200})}});
+ let sent=[];const call=await run(t,{sendFetch:async(url,options)=>{sent.push({key:options.headers['Idempotency-Key'],body:JSON.parse(options.body)});return new Response(JSON.stringify({id:receiptId}),{status:200})}});
  const number='POI7LC000015U';
  const newOrder={...order,number,subject:'New order from Example (Order #'+number+')'};
  assert.equal((await call('/send',newOrder)).status,200);
@@ -53,4 +54,32 @@ test('new PO references are accepted with exact filenames; legacy references rem
  assert.equal((await call('/send',order)).status,200);
  assert.equal((await call('/send',{...newOrder,number:'POI7LC15U'})).status,400);
  assert.equal(sent.length,2);
+});
+
+test('private delivery lookup uses only fixed GET, status-only key and exact receipt binding',async t=>{
+ let captured;
+ const call=await run(t,{statusApiKey:'synthetic-status-key',sendFetch:async()=>{throw Error('must not send')},statusFetch:async(url,options)=>{
+ captured={url,options};return new Response(JSON.stringify({object:'email',id:receiptId,to:[order.recipient],subject:order.subject,last_event:'delivered',html:'private message'}),{status:200})}});
+ const input={messageId:receiptId,recipient:order.recipient,subject:order.subject};
+ assert.equal((await call('/delivery-status',input,'bad')).status,401);
+ assert.equal((await call('/delivery-status',{...input,messageId:'../emails'})).status,400);
+ assert.equal(captured,undefined);
+ const r=await call('/delivery-status',input);assert.equal(r.status,200);
+ assert.deepEqual(await r.json(),{code:'verified',messageId:receiptId,deliveryStatus:'DELIVERED'});
+ assert.equal(captured.url,'https://api.resend.com/emails/'+receiptId);assert.equal(captured.options.method,'GET');
+ assert.equal(captured.options.headers.Authorization,'Bearer synthetic-status-key');
+ assert.equal((await call('/delivery-status',input)).status,503);
+});
+test('lookup rejects wrong recipient or subject without exposing provider body',async t=>{
+ const call=await run(t,{statusApiKey:'synthetic-status-key',statusFetch:async()=>new Response(JSON.stringify({object:'email',id:receiptId,to:['other@example.invalid'],subject:order.subject,last_event:'bounced'}),{status:200})});
+ const r=await call('/delivery-status',{messageId:receiptId,recipient:order.recipient,subject:order.subject});
+ assert.equal(r.status,404);assert.deepEqual(await r.json(),{code:'receipt_unverified'});
+});
+test('bounce, missing permissions and ambiguity never trigger a send',async t=>{
+ let calls=0;
+ const missing=await run(t,{statusFetch:async()=>{calls++}});
+ const input={messageId:receiptId,recipient:order.recipient,subject:order.subject};
+ assert.equal((await missing('/delivery-status',input)).status,503);assert.equal(calls,0);
+ const call=await run(t,{statusApiKey:'synthetic-status-key',sendFetch:async()=>{throw Error('must not send')},statusFetch:async()=>new Response(JSON.stringify({object:'email',id:receiptId,to:[order.recipient],subject:order.subject,last_event:'bounced'}),{status:200})});
+ assert.deepEqual(await (await call('/delivery-status',input)).json(),{code:'verified',messageId:receiptId,deliveryStatus:'BOUNCED'});
 });

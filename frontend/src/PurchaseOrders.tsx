@@ -1,6 +1,6 @@
 import {support} from './companyScope'
 import {useEffect,useRef,useState,type FormEvent} from 'react'
-import {api,purchaseOrdersApi,locationsApi,ApiError,type BarLocation,type PurchaseDetails,type PurchaseInput,type PurchaseStatus,type PurchaseSummary} from './api'
+import {api,purchaseOrdersApi,locationsApi,ApiError,type BarLocation,type PurchaseDetails,type PurchaseInput,type PurchaseSummary} from './api'
 import {Link} from 'react-router-dom'
 import {isTestWorkspace} from './testWorkspace'
 import type {InvoiceProductOption,Supplier,User} from './types'
@@ -9,7 +9,7 @@ import {usePurchaseBusinessDate} from './usePurchaseBusinessDate'
 import {availableDelivery,canSendDraft,expiredDraft,offerKey,restoreDraftLines,validOrderQuantity,type Choice} from './purchaseOrderDraft'
 
 const money=(value:number|null)=>value===null?'—':new Intl.NumberFormat('en-IE',{style:'currency',currency:'EUR'}).format(value)
-const labels:Record<PurchaseStatus,string>={DRAFT:'Listo para revisar',SENDING:'Envío iniciado · comprobar',SENT:'Aceptado por Resend',UNCERTAIN:'Resultado incierto · no reenviar'}
+import {purchaseLabel,validReceipt,lookupError} from './purchaseDelivery'
 const keyOf=(item:InvoiceProductOption)=>offerKey(item.productId,item.supplierSku)
 type Contact=Pick<PurchaseInput,'locationId'|'customerNumber'|'phone'|'replyTo'|'comment'|'deliveryDate'>
 const emptyContact:Contact={locationId:0,customerNumber:'',phone:'',replyTo:'',comment:'',deliveryDate:''}
@@ -26,6 +26,8 @@ export default function PurchaseOrders({user,suppliers}:{user:User;suppliers:Sup
  const [query,setQuery]=useState(''),[choices,setChoices]=useState<Record<string,Choice>>({})
  const [step,setStep]=useState<1|2>(1),[contact,setContact]=useState<Contact>(emptyContact)
  const [details,setDetails]=useState<PurchaseDetails>(),[busy,setBusy]=useState(false),[error,setError]=useState(''),[confirmed,setConfirmed]=useState(false)
+ const [receiptInput,setReceiptInput]=useState('')
+ useEffect(()=>{setReceiptInput('')},[details?.id])
  const [catalogReload,reloadCatalog]=useState(0),[historyReload,reloadHistory]=useState(0),[settingsReload,reloadSettings]=useState(0)
  const busyRef=useRef(false)
  const {today,error:dateError,refresh:refreshDate}=usePurchaseBusinessDate()
@@ -67,6 +69,7 @@ export default function PurchaseOrders({user,suppliers}:{user:User;suppliers:Sup
  function recover(){if(pending)void action(async()=>{const result=await purchaseOrdersApi.get(pending.requestId);completed(result);clearPending()})}
  function reset(){restoreRef.current=undefined;setCopiedFrom('');setCopyWarnings([]);setCopyReviewed(false);setDetails(undefined);setSupplierId(0);setChoices({});setContact(emptyContact);setStep(1);setConfirmed(false);setError('')}
  function refresh(id:string){void action(async()=>completed(await purchaseOrdersApi.get(id)))}
+ function lookupDelivery(){if(details&&details.deliveryLookupAllowed&&(details.providerMessageId||validReceipt(receiptInput)))void action(async()=>completed(await purchaseOrdersApi.deliveryStatus(details.id,details.providerMessageId?undefined:receiptInput.trim())))}
  function send(){if(details&&canSendDraft(details.status,details.order.deliveryDate,today,confirmed,!!details.disabledReason||!!settings?.disabledReason||!!settingsError))void action(async()=>{try{const result=await purchaseOrdersApi.send(details.id,details.order.recipient);completed(result)}catch(e){setConfirmed(false);refreshDate();reloadSettings(n=>n+1);throw e}})}
  function duplicate(){if(!details||!isExpired||pending||!today)return;const original=details
   void action(async()=>{
@@ -107,7 +110,7 @@ export default function PurchaseOrders({user,suppliers}:{user:User;suppliers:Sup
   </section>}
   {details&&<section className="panel po-panel po-preview">
     <div className="po-step"><span>1. Proveedor y artículos</span><span>2. Entrega y contacto</span><span className="active">3. Revisión y envío</span></div>
-    <div className="po-preview-title"><div><h2>Vista previa del pedido</h2><p>{details.order.number}</p></div><strong className={'po-status '+(isExpired?'expired':details.status.toLowerCase())}>{isExpired?'Vencido · no enviado':details.status==='DRAFT'&&!today?'Fecha sin verificar':labels[details.status]}</strong></div>
+    <div className="po-preview-title"><div><h2>Vista previa del pedido</h2><p>{details.order.number}</p></div><strong className={'po-status '+(isExpired?'expired':(details.deliveryStatus||details.status).toLowerCase())}>{isExpired?'Vencido · no enviado':details.status==='DRAFT'&&!today?'Fecha sin verificar':purchaseLabel(details.status,details.deliveryStatus)}</strong></div>
     <dl className="po-email-details"><dt>Para</dt><dd>{details.order.recipient}</dd><dt>Asunto</dt><dd>{details.subject}</dd><dt>Responder a</dt><dd>{details.order.replyTo}</dd></dl>
     <div className="po-email"><div className="po-email-brand">{details.order.locationId?details.order.customerName:'BarStock'}</div><h3>Order #{details.order.number}</h3><p>{details.order.locationId?'For any questions or issues, please contact the Bar Manager:':'For shortages or product replacements, please contact the restaurant:'} <strong>{details.order.replyTo}</strong> {details.order.phone}</p><dl className="po-email-details"><dt>Customer name</dt><dd>{details.order.customerName}</dd><dt>Customer number</dt><dd>{details.order.customerNumber||'—'}</dd><dt>Requested delivery date</dt><dd>{details.order.deliveryDate}</dd><dt>Delivery address</dt><dd>{details.order.deliveryAddress}</dd><dt>Comment</dt><dd>{details.order.comment||'—'}</dd></dl>
     <h3>Order details</h3><div className="table-wrap"><table><thead><tr><th>Product code</th><th>Product name</th><th>Qty</th><th>Unit</th>{details.order.total!=null&&<><th>Unit price</th><th>Total</th></>}</tr></thead><tbody>{details.order.lines.map(l=><tr key={JSON.stringify([l.productId,l.sku])}><td>{l.sku}</td><td>{l.name}</td><td>{l.quantity}</td><td>{l.unit}</td>{details.order.total!=null&&<><td>{money(l.unitPrice)}</td><td>{money(l.total)}</td></>}</tr>)}</tbody></table></div>{details.order.total!=null&&<h3 className="po-total">Total {money(details.order.total)}</h3>}</div>
@@ -115,11 +118,18 @@ export default function PurchaseOrders({user,suppliers}:{user:User;suppliers:Sup
     {details.sendErrorCode&&<div className="po-notice" role="status">{({not_configured:'Correo no configurado; no se envió.',busy:'Servicio ocupado. El pedido sigue pendiente.',invalid_request:'El servicio rechazó los datos antes de enviar.',unauthorized:'Error de autenticación interna. Consulta al administrador.',provider_rejected:'Resend rechazó la solicitud. Revisa el proveedor antes de repetir.',provider_uncertain:'Resend no confirmó el resultado. No reenvíes sin verificar.',transport_uncertain:'No se confirmó el resultado del transporte. No reenvíes sin verificar.'} as Record<string,string>)[details.sendErrorCode]||'No se pudo confirmar el envío.'}</div>}
     {details.status==='DRAFT'&&<>{isExpired?<p className="po-notice" role="status">La fecha de entrega pasó. El pedido no se envió y conserva su historial. Crea un borrador nuevo con una fecha vigente.</p>:details.disabledReason?<p className="po-notice">{details.disabledReason}</p>:<label className="po-confirm"><input type="checkbox" checked={confirmed} onChange={e=>setConfirmed(e.target.checked)} disabled={busy||!today}/>Confirmo las cantidades{details.order.total!=null?', precios':''}, fecha, adjuntos y el envío real a {details.order.recipient}.</label>}<div className="po-actions"><button className="secondary" disabled={busy} onClick={()=>{refreshDate();refresh(details.id)}}>Actualizar estado</button>{isExpired&&<button className="primary" disabled={busy||!!pending} onClick={duplicate}>Duplicar y cambiar fecha</button>}<button className="primary" disabled={busy||!canSendDraft(details.status,details.order.deliveryDate,today,confirmed,!!details.disabledReason||!!settings?.disabledReason||!!settingsError)} onClick={send}>Enviar pedido por email</button></div></>}
     {(details.status==='SENDING'||details.status==='UNCERTAIN')&&<p className="po-notice">El servidor pudo haber recibido este pedido. Verifica su entrega con el proveedor antes de tomar otra acción. No se reenvía automáticamente.</p>}
+    {details.status!=='DRAFT'&&<div className="po-notice" role="status">
+      <dl className="po-email-details"><dt>ID de correo Resend</dt><dd>{details.providerMessageId||'Sin referencia verificada'}</dd><dt>Última consulta confirmada</dt><dd>{details.deliveryCheckedAt?new Date(details.deliveryCheckedAt).toLocaleString('es-IE'):'—'}</dd></dl>
+      {details.deliveryReconciledAt&&<p>Referencia verificada manualmente el {new Date(details.deliveryReconciledAt).toLocaleString('es-IE')}.</p>}
+      {details.deliveryErrorCode&&<p>{lookupError(details.deliveryErrorCode)}</p>}
+      {details.deliveryLookupAllowed&&<>{!details.providerMessageId&&<label>Identificador de Resend<input value={receiptInput} maxLength={36} disabled={busy} onChange={e=>setReceiptInput(e.target.value)} placeholder="UUID del correo"/><small>Busca el pedido por su referencia exacta en Resend. Se comprobarán destinatario y asunto. No se envía ningún correo.</small></label>}<button className="secondary" disabled={busy||(!details.providerMessageId&&!validReceipt(receiptInput))} onClick={lookupDelivery}>Consultar entrega en Resend</button></>}
+      {!details.deliveryLookupAllowed&&<p>Consulta de entrega no disponible en este modo.</p>}
+      </div>}
     {details.status!=='DRAFT'&&<button className="secondary" disabled={busy} onClick={()=>refresh(details.id)}>Actualizar estado</button>}
   </section>}
   <section className="panel po-panel"><h2>Historial de pedidos</h2>
    {historyError&&<div className="error" role="alert">{historyError} <button className="secondary" onClick={()=>reloadHistory(n=>n+1)}>Reintentar historial</button></div>}
-   {history.length===0&&!historyError?<p>Aún no hay pedidos en esta página.</p>:<div className="table-wrap"><table><thead><tr><th>Pedido</th><th>Proveedor</th><th>Local</th><th>Entrega</th><th>Estado</th><th></th></tr></thead><tbody>{history.map(row=><tr key={row.id}><td>{row.number}</td><td>{row.supplierName}</td><td>{row.customerName}</td><td>{row.deliveryDate}</td><td>{expiredDraft(row.status,row.deliveryDate,today)?<strong className="po-status expired">Vencido · no enviado</strong>:row.status==='DRAFT'&&!today?'Fecha sin verificar':labels[row.status]}</td><td><button className="secondary" disabled={busy||!!pending} onClick={()=>refresh(row.id)}>Ver pedido</button></td></tr>)}</tbody></table></div>}
+   {history.length===0&&!historyError?<p>Aún no hay pedidos en esta página.</p>:<div className="table-wrap"><table><thead><tr><th>Pedido</th><th>Proveedor</th><th>Local</th><th>Entrega</th><th>Estado</th><th></th></tr></thead><tbody>{history.map(row=><tr key={row.id}><td>{row.number}</td><td>{row.supplierName}</td><td>{row.customerName}</td><td>{row.deliveryDate}</td><td>{expiredDraft(row.status,row.deliveryDate,today)?<strong className="po-status expired">Vencido · no enviado</strong>:row.status==='DRAFT'&&!today?'Fecha sin verificar':purchaseLabel(row.status,row.deliveryStatus)}</td><td><button className="secondary" disabled={busy||!!pending} onClick={()=>refresh(row.id)}>Ver pedido</button></td></tr>)}</tbody></table></div>}
    <div className="po-actions"><button className="secondary" disabled={page===0} onClick={()=>setPage(n=>n-1)}>Anterior</button><span>Página {page+1}</span><button className="secondary" disabled={!hasNext} onClick={()=>setPage(n=>n+1)}>Siguiente</button></div>
   </section>
  </div>

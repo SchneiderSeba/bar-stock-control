@@ -23,7 +23,7 @@ class OrderMailMimeTests {
             e.sendResponseHeaders(status.get(),payload.length);try(var out=e.getResponseBody()){out.write(payload);}
         });
         var resultStatus=new AtomicInteger(200);
-        body.set("{\"code\":\"accepted\",\"attempted\":true,\"messageId\":\"fake-id\"}");
+        body.set("{\"code\":\"accepted\",\"attempted\":true,\"messageId\":\"12345678-0000-4000-8000-000000000001\"}");
         server.createContext("/send",e->{
             authorization.set(e.getRequestHeaders().getFirst("Authorization"));
             request.set(new String(e.getRequestBody().readAllBytes(),StandardCharsets.UTF_8));
@@ -38,7 +38,7 @@ class OrderMailMimeTests {
             LocalDate.of(2027,1,1),"Example venue","42","1 Example Street","1234","venue@example.invalid","test",List.of(),BigDecimal.ZERO,null);
         try {
             assertNull(mail.availabilityReason());assertEquals("sender@example.invalid",mail.defaultReplyTo());
-            mail.send(snapshot,"<p>Order details</p>",csv,pdf);
+            assertEquals("12345678-0000-4000-8000-000000000001",mail.send(snapshot,"<p>Order details</p>",csv,pdf));
             var received=json.readTree(request.get());
             assertEquals("Bearer "+token,authorization.get());assertEquals(snapshot.recipient(),received.get("recipient").asText());
             assertEquals(snapshot.replyTo(),received.get("replyTo").asText());

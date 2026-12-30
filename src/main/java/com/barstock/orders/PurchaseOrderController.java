@@ -23,6 +23,10 @@ public class PurchaseOrderController {
     @PostMapping("/{id}/send") public PurchaseOrders.Details send(@PathVariable UUID id,@Valid @RequestBody Confirm confirm,Principal user){
         return orders.send(id.toString(),confirm.confirmed(),confirm.expectedRecipient(),user.getName());
     }
+    public record DeliveryLookup(@jakarta.validation.constraints.Size(max=36) String messageId){}
+    @PostMapping("/{id}/delivery-status") public PurchaseOrders.Details deliveryStatus(@PathVariable UUID id,@Valid @RequestBody DeliveryLookup input,Principal user){
+        return orders.refreshDelivery(id.toString(),input.messageId(),user.getName());
+    }
     @GetMapping("/{id}/documents/{format:pdf|csv}") public ResponseEntity<byte[]> document(@PathVariable UUID id,@PathVariable String format){
         var doc=orders.document(id.toString(),format);
         return ResponseEntity.ok().cacheControl(CacheControl.noStore())

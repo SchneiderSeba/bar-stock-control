@@ -19,6 +19,7 @@ psql=(psql -h 127.0.0.1 -U postgres -d barstock_rehearsal -v ON_ERROR_STOP=1)
 "${psql[@]}" -c "SELECT 1/(CASE WHEN count(*)=1 THEN 1 ELSE 0 END) FROM public.suppliers WHERE name='Legacy supplier';"
 
 "${psql[@]}" -f database/multi-tenant/prepare-legacy.sql
+"${psql[@]}" -f database/multi-tenant/purchase-order-delivery.sql
 "${psql[@]}" -v ownership_confirmed=YES_ALL_ROWS_ONE_COMPANY -v legacy_company_name='Legacy fixture' -v legacy_reply_to='legacy@example.invalid' -v runtime_role=barstock_runtime -f database/multi-tenant/migrate.sql
 MASTER_HASH=$(python3 -c 'import bcrypt; print(bcrypt.hashpw(b"MasterTest12345", bcrypt.gensalt()).decode())')
 "${psql[@]}" -v master_email='master@example.invalid' -v master_bcrypt="$MASTER_HASH" -f database/multi-tenant/provision-master.sql
