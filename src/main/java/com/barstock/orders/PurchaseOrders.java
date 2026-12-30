@@ -44,6 +44,7 @@ public class PurchaseOrders {
     public record Details(String id,Instant createdAt,String createdBy,PurchaseOrder.Status status,Instant sendStartedAt,
             Instant sentAt,String sentBy,Snapshot order,String subject,String disabledReason,String sendErrorCode) {}
     public record Settings(LocalDate today,String disabledReason,String defaultReplyTo) {}
+    public record BusinessDate(LocalDate today,long millisecondsUntilNextDay) {}
     private record SendPackage(Snapshot snapshot,String html,byte[] csv,byte[] pdf) {}
     private record Intent(Long supplierId,Long locationId,LocalDate deliveryDate,String customerNumber,
             String phone,String replyTo,String comment,List<Selection> items) {}
@@ -73,6 +74,14 @@ public class PurchaseOrders {
         return workspace.isDemo()?"Área de prueba: nunca se envían correos a proveedores.":mail.disabledReason();
     }
     public Settings settings(){return new Settings(calendar.today(),workspace.isDemo()?disabledReason():mail.availabilityReason(),workspace.isDemo()?"":mail.defaultReplyTo());}
+    // Use one instant for the date and deadline, including Dublin's 23/25-hour DST days.
+    public BusinessDate businessDate(){
+        var now=calendar.now();var today=now.atZone(BusinessCalendar.ZONE).toLocalDate();
+        return new BusinessDate(today,Math.max(1,Duration.between(now,today.plusDays(1).atStartOfDay(BusinessCalendar.ZONE).toInstant()).toMillis()));
+    }
+    private void requireAvailableDate(Snapshot snapshot){
+        if(snapshot.deliveryDate().isBefore(calendar.today()))throw bad("El pedido está vencido; crea otro con fecha actual.");
+    }
     public List<InvoiceOption> catalog(Long supplierId){
         if(!suppliers.existsById(supplierId))throw notFound();
         return options(supplierId);
@@ -166,6 +175,7 @@ public class PurchaseOrders {
         var existing=find(id);
         if(!Objects.equals(expectedRecipient,read(existing.getSnapshot()).recipient()))throw bad("El destinatario no coincide con la vista previa.");
         if(existing.getStatus()!=PurchaseOrder.Status.DRAFT)return get(id);
+        requireAvailableDate(read(existing.getSnapshot()));
         if(!workspace.isDemo() && disabledReason()==null){
             String unavailable=mail.availabilityReason();
             if(unavailable!=null)throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,unavailable);
@@ -177,7 +187,7 @@ public class PurchaseOrders {
             if(o.getStatus()!=PurchaseOrder.Status.DRAFT)return null;
             var disabled=disabledReason();
             if(disabled!=null)throw new ResponseStatusException(HttpStatus.CONFLICT,disabled);
-            if(s.deliveryDate().isBefore(calendar.today()))throw bad("El pedido está vencido; crea otro con fecha actual.");
+            requireAvailableDate(s);
             if(!OrderMail.validEmail(s.recipient()))throw bad("Email de proveedor inválido.");
             o.beginSend(actor,calendar.now());
             return new SendPackage(s,o.getHtml(),o.getCsv().getBytes(StandardCharsets.UTF_8),Base64.getDecoder().decode(o.getPdf()));

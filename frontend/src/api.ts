@@ -54,6 +54,7 @@ export type PurchaseDetails={id:string;createdAt:string;createdBy:string;status:
 export type PurchaseSummary={id:string;number:string;createdAt:string;createdBy:string;supplierName:string;deliveryDate:string;status:PurchaseStatus;total:number|null;customerName:string;locationId?:number|null}
 export type PurchaseInput={requestId:string;supplierId:number;locationId:number;deliveryDate:string;customerNumber:string;phone:string;replyTo:string;comment:string;items:{productId:number;supplierSku:string;quantity:number}[]}
 export const purchaseOrdersApi={
+ businessDate:(signal?:AbortSignal)=>request<{today:string;millisecondsUntilNextDay:number}>('/purchase-orders/business-date',{signal,cache:'no-store'}),
  settings:()=>request<{today:string;disabledReason:string|null;defaultReplyTo?:string}>('/purchase-orders/settings'),
  list:(page:number)=>request<{items:PurchaseSummary[];hasNext:boolean}>('/purchase-orders?page='+page),
  catalog:(id:number,signal:AbortSignal)=>request<InvoiceProductOption[]>('/purchase-orders/catalog/'+id,{signal}),

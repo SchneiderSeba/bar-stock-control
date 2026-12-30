@@ -12,6 +12,7 @@ import java.util.UUID;
 public class PurchaseOrderController {
     private final PurchaseOrders orders;
     public PurchaseOrderController(PurchaseOrders orders){this.orders=orders;}
+    @GetMapping("/business-date") public ResponseEntity<PurchaseOrders.BusinessDate> businessDate(){return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(orders.businessDate());}
     @GetMapping("/settings") public PurchaseOrders.Settings settings(){return orders.settings();}
     @GetMapping("/catalog/{supplierId}") public List<InvoiceOption> catalog(@PathVariable Long supplierId){return orders.catalog(supplierId);}
     @GetMapping public PurchaseOrders.Page list(@RequestParam(defaultValue="0") int page){return orders.list(page);}
