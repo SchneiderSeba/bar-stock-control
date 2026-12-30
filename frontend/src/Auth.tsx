@@ -1,13 +1,13 @@
 import {Brand} from './WorkspaceChrome'
 import {useEffect,useState,type FormEvent,type ReactNode} from 'react'
-import {clearSupport,support} from './companyScope'
+import {clearSupport,support,clearIdentity} from './companyScope'
 import {auth,request} from './api'
 import {isTestWorkspace,resetTestWorkspace} from './testWorkspace'
 import type {User} from './types'
 
 export function AuthGate({children,themeToggle}:{themeToggle:ReactNode;children:(user:User,onLogout:()=>void)=>ReactNode}){
  const [user,setUser]=useState<User>();const [checking,setChecking]=useState(true)
- const endSession=()=>{setUser(undefined);clearSupport();resetTestWorkspace()}
+ const endSession=()=>{setUser(undefined);clearIdentity();clearSupport();resetTestWorkspace()}
  useEffect(()=>{
   auth.me().then(current=>{
    if(current.role!=='MASTER'&&support){clearSupport();window.location.assign('/');return}

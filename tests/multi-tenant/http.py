@@ -2,8 +2,11 @@ import http.cookiejar,json,urllib.request,urllib.error
 BASE='http://127.0.0.1:8080/api'
 def client():
     opener=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+    actor=None
     def call(path,method='GET',body=None,expect=200,headers=None):
+        nonlocal actor
         h=dict(headers or {})
+        if actor is not None:h.setdefault("X-BarStock-Actor",str(actor))
         if method not in ('GET','HEAD'):
             csrf=call('/auth/csrf')
             h[csrf['headerName']]=csrf['token']
@@ -14,7 +17,9 @@ def client():
                 code=r.status; raw=r.read()
         except urllib.error.HTTPError as e:code=e.code;raw=e.read()
         assert code==expect,(path,code,expect,raw[:500])
-        return json.loads(raw) if code<400 and raw and raw.startswith((b'{',b'[')) else raw
+        out=json.loads(raw) if code<400 and raw and raw.startswith((b'{',b'[')) else raw
+        if path=='/auth/login' and code==200:actor=out['id']
+        return out
     return call
 master=client()
 master('/auth/login','POST',{'email':'master@example.invalid','password':'MasterTest12345'})
@@ -33,6 +38,7 @@ def admin(email):
 ca=admin('a@example.invalid');cb=admin('b@example.invalid')
 ca('/auth/register','POST',{'name':'fake','email':'someone@example.invalid','password':'Temp123456789'},expect=403)
 ca('/master/companies',expect=403)
+ca('/suppliers',headers={'X-BarStock-Actor':'999999'},expect=401)
 sa=ca('/suppliers','POST',{'name':'Same supplier'},expect=201)
 sb=cb('/suppliers','POST',{'name':'Same supplier'},expect=201)
 assert sa['id']!=sb['id']

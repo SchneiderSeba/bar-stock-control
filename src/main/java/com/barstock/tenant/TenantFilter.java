@@ -34,6 +34,12 @@ public final class TenantFilter extends OncePerRequestFilter {
         if(path.startsWith("/api/auth/")){
             if(!master&&!path.equals("/api/auth/logout")&&(user.getCompanyId()==null||!companies.get(user.getCompanyId()).active())){res.sendError(401);return;}
             chain.doFilter(req,res);return;}
+        // An old browser tab may hold forms from a different account after a new login
+        // changes its session cookie. The asserted actor is only a freshness guard, not authorization.
+        boolean asset=("GET".equals(req.getMethod())||"HEAD".equals(req.getMethod()))&&path.matches("/api/(products/[0-9]+/image|sales-reports/[0-9]+/file|purchase-orders/[a-f0-9-]+/documents/(pdf|csv))");
+        String expectedActor=req.getHeader("X-BarStock-Actor");
+        if(asset&&expectedActor==null)expectedActor=req.getParameter("barstockActor");
+        if(!Long.toString(user.getId()).equals(expectedActor)){res.sendError(401,"La cuenta de esta pestaña cambió. Vuelve a iniciar sesión.");return;}
         if(path.startsWith("/api/master/")){
             if(!master){res.sendError(403);return;}
             chain.doFilter(req,res);return;
@@ -42,7 +48,6 @@ public final class TenantFilter extends OncePerRequestFilter {
         String selected=req.getHeader("X-BarStock-Company");
         String reason=req.getHeader("X-BarStock-Support-Reason");
         // Direct browser downloads cannot set headers. A master asset must carry its explicit tenant.
-        boolean asset=("GET".equals(req.getMethod())||"HEAD".equals(req.getMethod()))&&path.matches("/api/(products/[0-9]+/image|sales-reports/[0-9]+/file|purchase-orders/[a-f0-9-]+/documents/(pdf|csv))");
         if(master){
             // A support selection belongs to this document, not a mutable shared session.
             if(asset && selected==null){selected=req.getParameter("barstockCompany");reason="Download/asset in support view";}
