@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {availableDelivery,canSendDraft,expiredDraft,restoreDraftLines,offerKey} from '../src/purchaseOrderDraft.ts'
+import {availableDelivery,canSendDraft,canDuplicateDraft,expiredDraft,restoreDraftLines,offerKey} from '../src/purchaseOrderDraft.ts'
 const draft={status:'DRAFT',deliveryDate:'2026-12-29'}
 test('today becomes expired at server Dublin midnight; unknown date blocks creation/send',()=>{
  assert.equal(expiredDraft(draft.status,draft.deliveryDate,'2026-12-29'),false)
@@ -25,4 +25,13 @@ test('copy only exact current SKU/product and physical unit; no silent substitut
  assert.deepEqual(result.choices,{[offerKey(2,'B')]:{quantity:'3'}})
  assert.deepEqual(result.unresolved,[lines[0],lines[2],lines[3]])
  assert.equal(lines[0].quantity,2)
+})
+
+test('a current-date stale destination can only be duplicated from DRAFT and requires confirmed business date',()=>{
+ assert.equal(canDuplicateDraft('DRAFT','2026-12-30','2026-12-30',true),true)
+ assert.equal(canDuplicateDraft('DRAFT','2026-12-30','2026-12-30',false),false)
+ assert.equal(canDuplicateDraft('DRAFT','2026-12-29','2026-12-30',false),true)
+ assert.equal(canDuplicateDraft('DRAFT','2026-12-30',undefined,true),false)
+ assert.equal(canSendDraft('DRAFT','2026-12-30','2026-12-30',true,true),false)
+ for(const status of ['SENT','SENDING','UNCERTAIN'])assert.equal(canDuplicateDraft(status,'2026-12-29','2026-12-30',true),false)
 })

@@ -18,7 +18,7 @@ public class PurchaseOrderController {
     @GetMapping public PurchaseOrders.Page list(@RequestParam(defaultValue="0") int page){return orders.list(page);}
     @PostMapping @ResponseStatus(HttpStatus.CREATED)
     public PurchaseOrders.Details create(@Valid @RequestBody PurchaseOrders.Input input,Principal user){return orders.create(input,user.getName());}
-    @GetMapping("/{id}") public PurchaseOrders.Details get(@PathVariable UUID id){return orders.get(id.toString());}
+    @GetMapping("/{id}") public ResponseEntity<PurchaseOrders.Details> get(@PathVariable UUID id){return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(orders.get(id.toString()));}
     public record Confirm(boolean confirmed,@NotBlank String expectedRecipient){}
     @PostMapping("/{id}/send") public PurchaseOrders.Details send(@PathVariable UUID id,@Valid @RequestBody Confirm confirm,Principal user){
         return orders.send(id.toString(),confirm.confirmed(),confirm.expectedRecipient(),user.getName());
