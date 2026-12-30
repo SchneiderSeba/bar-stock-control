@@ -17,3 +17,7 @@ flowchart LR
 ```
 
 Código: [Locations.tsx](../../../frontend/src/Locations.tsx), [LocationController.java](../../../src/main/java/com/barstock/locations/LocationController.java), [BarLocation.java](../../../src/main/java/com/barstock/model/BarLocation.java), [BarLocationRepository.java](../../../src/main/java/com/barstock/repository/BarLocationRepository.java). Pruebas de permisos ADMIN, aislamiento demo, edición y numeración concurrente en el módulo Pedidos.
+
+
+### Aislamiento multiempresa (modo migrado)
+Las consultas y escrituras de este módulo pasan por el contexto autenticado y las políticas RLS de PostgreSQL, incluidas las relaciones y los datos de prueba. Los identificadores de otra empresa no dan acceso. Consulte [Multiempresa y migración](../multiempresa/README.md); la activación requiere ensayo y asignación explícita de los datos existentes.

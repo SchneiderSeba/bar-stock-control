@@ -28,3 +28,7 @@ La migración de PostgreSQL V3 copia a `product_supplier_skus` las asignaciones 
 ## Pedidos de compra
 
 Los [pedidos](../pedidos/README.md) usan el email configurado del proveedor y su catálogo de SKU activos; no modifican las referencias ni el contacto. La orden conserva un snapshot histórico aunque luego se edite el proveedor.
+
+
+### Aislamiento multiempresa (modo migrado)
+Las consultas y escrituras de este módulo pasan por el contexto autenticado y las políticas RLS de PostgreSQL, incluidas las relaciones y los datos de prueba. Los identificadores de otra empresa no dan acceso. Consulte [Multiempresa y migración](../multiempresa/README.md); la activación requiere ensayo y asignación explícita de los datos existentes.

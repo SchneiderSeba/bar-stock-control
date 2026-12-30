@@ -19,7 +19,7 @@ flowchart LR
   G --> B
 ```
 
-Al abrir la aplicación, `AuthGate` consulta `GET /api/auth/me`. Login y registro usan `POST /api/auth/login` y `/register`; el backend lee o escribe `app_users` y establece la sesión. Los cambios de contraseña usan `/api/auth/password`; logout invalida la sesión con `/api/auth/logout`. `/api/admin/users` devuelve cuentas solo para el rol administrador. Las cuentas comparten los datos de negocio: no hay aislamiento por usuario o bar.
+Al abrir la aplicación, `AuthGate` consulta `GET /api/auth/me`. Login y registro usan `POST /api/auth/login` y `/register`; el backend lee o escribe `app_users` y establece la sesión. Los cambios de contraseña usan `/api/auth/password`; logout invalida la sesión con `/api/auth/logout`. `/api/admin/users` devuelve cuentas solo para el rol administrador. Las cuentas (modo legado) comparten los datos de negocio: no hay aislamiento por usuario o bar.
 
 `App.tsx` separa las rutas Bar de las de General. Tras comprobar la sesión, cada pantalla solicita solo lo que usa: Turnos no solicita productos, proveedores, facturas ni el dashboard de Bar. Al entrar en Bar se consultan los recursos de la pantalla elegida; por ejemplo, el dashboard solicita sus métricas y el catálogo, mientras Proveedores solo solicita su lista. El contenedor conserva datos visibles durante una recarga, ignora las respuestas que quedaron obsoletas al cambiar de ruta y solo reintenta la lectura que falló. Los datos se vuelven a consultar al volver a otra pantalla, sin caché global. General Management incluye rutas de lista, alta y ficha de empleados. `SpaController` reenvía esas rutas al frontend para admitir navegación directa y recarga. Las llamadas API son relativas a `/api`, así que Vite puede usar su proxy local y el JAR puede servir ambos lados bajo el mismo origen.
 
@@ -49,3 +49,7 @@ El [workflow BarStock CI](../../../.github/workflows/ci.yml) ejecuta las pruebas
 La sección administrativa [Pedidos a proveedores](../pedidos/README.md) es exclusiva para ADMIN, por tratarse de una acción de compra y contacto externo. El área de prueba permite la vista previa y las descargas, pero bloquea el envío real.
 
 La navegación ADMIN incluye Localización (`/locations`); su API `/api/locations` y Pedidos comparten el aislamiento real/demo. El registro de locales no implica segregación multi-empresa.
+
+
+### Aislamiento multiempresa (modo migrado)
+Las consultas y escrituras de este módulo pasan por el contexto autenticado y las políticas RLS de PostgreSQL, incluidas las relaciones y los datos de prueba. Los identificadores de otra empresa no dan acceso. Consulte [Multiempresa y migración](../multiempresa/README.md); la activación requiere ensayo y asignación explícita de los datos existentes.

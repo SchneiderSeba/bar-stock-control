@@ -35,3 +35,7 @@ Al aplicar, el backend interpreta una sola vez el JSON guardado, indexa las dedu
 Los nuevos movimientos de descuento de ventas guardan también la unidad de stock usada al aplicar el reporte. Las unidades históricas ya registradas no se reconstruyen ni cambian al editar el producto.
 
 La migración V3 de PostgreSQL añade una clave foránea a las asignaciones CSV de recetas. Protege nuevas asignaciones sin alterar el CSV ni el detalle guardado de reportes anteriores; si existían referencias antiguas huérfanas, quedan a la espera de una revisión explícita. Ver [Recetas](../recetas/README.md).
+
+
+### Aislamiento multiempresa (modo migrado)
+Las consultas y escrituras de este módulo pasan por el contexto autenticado y las políticas RLS de PostgreSQL, incluidas las relaciones y los datos de prueba. Los identificadores de otra empresa no dan acceso. Consulte [Multiempresa y migración](../multiempresa/README.md); la activación requiere ensayo y asignación explícita de los datos existentes.

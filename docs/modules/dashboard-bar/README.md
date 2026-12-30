@@ -44,3 +44,7 @@ reglas de prorrateo, estados de factura y advertencia de métricas parciales
 no cambian.
 
 Los gráficos y totales de stock usan la proyección escalar del catálogo de `InventoryReadRepository`. No se hidratan fotos ni códigos por proveedor para valorar el stock o mostrar el dashboard.
+
+
+### Aislamiento multiempresa (modo migrado)
+Las consultas y escrituras de este módulo pasan por el contexto autenticado y las políticas RLS de PostgreSQL, incluidas las relaciones y los datos de prueba. Los identificadores de otra empresa no dan acceso. Consulte [Multiempresa y migración](../multiempresa/README.md); la activación requiere ensayo y asignación explícita de los datos existentes.

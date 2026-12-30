@@ -71,3 +71,7 @@ flowchart LR
 ## Pedidos de compra
 
 Los [pedidos de compra](../pedidos/README.md) no crean facturas ni actualizan inventario; la recepción sigue registrándose por el flujo de facturas existente.
+
+
+### Aislamiento multiempresa (modo migrado)
+Las consultas y escrituras de este módulo pasan por el contexto autenticado y las políticas RLS de PostgreSQL, incluidas las relaciones y los datos de prueba. Los identificadores de otra empresa no dan acceso. Consulte [Multiempresa y migración](../multiempresa/README.md); la activación requiere ensayo y asignación explícita de los datos existentes.

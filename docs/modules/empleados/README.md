@@ -29,3 +29,7 @@ El listado enlaza a cada ficha. La ficha muestra todos los campos guardados, per
 ## Área de prueba
 
 Este módulo incluye tres perfiles ficticios en el área de prueba, sin usar datos de contacto reales. Ver [Datos de prueba](../datos-prueba/README.md) para el flujo y la separación de datos.
+
+
+### Aislamiento multiempresa (modo migrado)
+Las consultas y escrituras de este módulo pasan por el contexto autenticado y las políticas RLS de PostgreSQL, incluidas las relaciones y los datos de prueba. Los identificadores de otra empresa no dan acceso. Consulte [Multiempresa y migración](../multiempresa/README.md); la activación requiere ensayo y asignación explícita de los datos existentes.

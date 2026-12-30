@@ -49,3 +49,7 @@ hace. Las series de horas, coste y metas se dibujan solo con sus dependencias
 confirmadas: si faltan las tarifas, se mantienen las horas pero no se presenta
 un coste; si faltan las metas se mantienen horas y propinas sin inferir que no
 haya objetivos. Los datos de otro rango o de una petición anterior se ignoran.
+
+
+### Aislamiento multiempresa (modo migrado)
+Las consultas y escrituras de este módulo pasan por el contexto autenticado y las políticas RLS de PostgreSQL, incluidas las relaciones y los datos de prueba. Los identificadores de otra empresa no dan acceso. Consulte [Multiempresa y migración](../multiempresa/README.md); la activación requiere ensayo y asignación explícita de los datos existentes.

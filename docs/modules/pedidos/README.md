@@ -40,3 +40,7 @@ flowchart LR
 ```
 
 Código: [PurchaseOrders.tsx](../../../frontend/src/PurchaseOrders.tsx), [PurchaseOrders.java](../../../src/main/java/com/barstock/orders/PurchaseOrders.java), [OrderMail.java](../../../src/main/java/com/barstock/orders/OrderMail.java), [email-service](../../../email-service/README.md). Pruebas Java/H2/PostgreSQL y Node con proveedor ficticio.
+
+
+### Aislamiento multiempresa (modo migrado)
+Las consultas y escrituras de este módulo pasan por el contexto autenticado y las políticas RLS de PostgreSQL, incluidas las relaciones y los datos de prueba. Los identificadores de otra empresa no dan acceso. Consulte [Multiempresa y migración](../multiempresa/README.md); la activación requiere ensayo y asignación explícita de los datos existentes.

@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+export PGPASSWORD=barstock_ci
+psql=(psql -h 127.0.0.1 -U postgres -d barstock_ci -v ON_ERROR_STOP=1)
+"${psql[@]}" -c "CREATE SCHEMA barstock_demo; CREATE ROLE barstock_runtime LOGIN PASSWORD 'runtime_ci_fixture' NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB"
+for schema in public barstock_demo; do
+ for file in $(find src/main/resources/db/migration/postgresql -name 'V*.sql' | sort -V); do
+  # Each migration is transactional; V3 uses LOCK TABLE.
+  PGOPTIONS="-c search_path=$schema" "${psql[@]}" -1 -f "$file"
+ done
+done
+"${psql[@]}" -c "INSERT INTO public.suppliers(name) VALUES ('Legacy supplier');"
+"${psql[@]}" -v ownership_confirmed=YES_ALL_ROWS_ONE_COMPANY -v legacy_company_name='Legacy fixture' -v legacy_reply_to='legacy@example.invalid' -v runtime_role=barstock_runtime -f database/multi-tenant/migrate.sql
+MASTER_HASH=$(python3 -c 'import bcrypt; print(bcrypt.hashpw(b"MasterTest12345", bcrypt.gensalt()).decode())')
+"${psql[@]}" -v master_email='master@example.invalid' -v master_bcrypt="$MASTER_HASH" -f database/multi-tenant/provision-master.sql

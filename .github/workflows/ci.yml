@@ -112,3 +112,50 @@ jobs:
               if int(root.attrib["tests"]) == 0 or int(root.attrib["skipped"]) != 0:
                   raise SystemExit(f"{suite} did not run in full")
           PY
+
+  multi-tenant:
+    name: Multiempresa / PostgreSQL RLS + HTTP
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: barstock_ci
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: barstock_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d barstock_ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+      - run: python3 -m pip install bcrypt
+      - run: bash tests/multi-tenant/prepare.sh
+      - run: mvn --batch-mode --no-transfer-progress -DskipTests package
+      - name: Run HTTP isolation tests with restricted role
+        env:
+          SPRING_PROFILES_ACTIVE: postgres
+          DATABASE_URL: jdbc:postgresql://127.0.0.1:5432/barstock_ci
+          PGUSER: barstock_runtime
+          PGPASSWORD: runtime_ci_fixture
+          BARSTOCK_MULTI_TENANT: 'true'
+        run: |
+          java -jar target/bar-stock-0.1.0.jar > /tmp/barstock-ci.log 2>&1 &
+          trap 'kill $! 2>/dev/null || true' EXIT
+          for i in $(seq 1 60); do
+            if curl -fsS http://127.0.0.1:8080/api/health; then break; fi
+            sleep 2
+          done
+          if ! python3 tests/multi-tenant/http.py; then tail -150 /tmp/barstock-ci.log; exit 1; fi
+          PGPASSWORD=barstock_ci psql -h 127.0.0.1 -U postgres -d barstock_ci -v ON_ERROR_STOP=1 -c "SELECT 1/(CASE WHEN count(*)>0 THEN 1 ELSE 0 END) FROM company_audit WHERE action='UPDATE' AND table_name='public.suppliers' AND old_data->>'name'='Same supplier' AND new_data->>'name'='Changed by support';"

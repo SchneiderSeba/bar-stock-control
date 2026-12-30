@@ -44,3 +44,7 @@ Las liquidaciones de facturas usan la misma separación de esquemas y no transfi
 La sección [Pedidos](../pedidos/README.md) usa el almacén de prueba aislado; nunca envía correos en ese espacio. Limpiar datos ficticios elimina sus snapshots de pedidos; los pedidos reales no se modifican.
 
 Localización: la generación agrega dos sedes de ejemplo y la limpieza elimina únicamente `bar_locations` del esquema demo después de los pedidos de prueba. Los pedidos demo nunca envían correos.
+
+
+### Aislamiento multiempresa (modo migrado)
+Las consultas y escrituras de este módulo pasan por el contexto autenticado y las políticas RLS de PostgreSQL, incluidas las relaciones y los datos de prueba. Los identificadores de otra empresa no dan acceso. Consulte [Multiempresa y migración](../multiempresa/README.md); la activación requiere ensayo y asignación explícita de los datos existentes.
