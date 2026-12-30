@@ -24,8 +24,11 @@ public final class TenantFilter extends OncePerRequestFilter {
         if(session==null||!Boolean.TRUE.equals(session.getAttribute("barstock.multitenant.authenticated"))){res.sendError(401,"Inicia sesión nuevamente");return;}
         var auth=SecurityContextHolder.getContext().getAuthentication();
         AppUser user=auth==null?null:users.findByEmail(auth.getName()).orElse(null);
-        if(user==null||!auth.getAuthorities().stream().anyMatch(a->a.getAuthority().equals("ROLE_"+user.getRole()))){
-            res.sendError(401);return;
+        if(user==null||!user.isActive()||!Long.valueOf(user.getSessionVersion()).equals(session.getAttribute("barstock.auth.sessionVersion"))||!auth.getAuthorities().stream().anyMatch(a->a.getAuthority().equals("ROLE_"+user.getRole()))){
+            // A disabled, recovered, or password-rotated account cannot revive a previous cookie.
+            try{session.invalidate();}catch(IllegalStateException ignored){}
+            SecurityContextHolder.clearContext();
+            res.sendError(401,"Inicia sesión nuevamente");return;
         }
         boolean master="MASTER".equals(user.getRole());
         if(user.getMustChangePassword()&&!path.equals("/api/auth/me")&&!path.equals("/api/auth/password")&&!path.equals("/api/auth/logout")){
@@ -63,7 +66,7 @@ public final class TenantFilter extends OncePerRequestFilter {
         // Master support must not trigger irreversible external supplier contact.
         if(master&&path.matches("/api/purchase-orders/[^/]+/send")){res.sendError(403);return;}
         if(master)companies.record(user.getEmail(),id,"SUPPORT "+req.getMethod(),reason);
-        try(var scope=TenantContext.enter(new TenantContext.Scope(id,user.getEmail(),master?reason:"",master,company.replyTo()))){
+        try(var scope=TenantContext.enter(new TenantContext.Scope(id,user.getEmail(),master?reason:"",master,company.replyTo(),user.getSessionVersion()))){
             chain.doFilter(req,res);
         }catch(IOException|ServletException e){throw e;}catch(Exception e){throw new ServletException(e);}
     }

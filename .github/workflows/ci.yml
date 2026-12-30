@@ -161,5 +161,7 @@ jobs:
           done
           if ! python3 -I tests/multi-tenant/http.py; then tail -150 /tmp/barstock-ci.log; exit 1; fi
           PGPASSWORD=barstock_ci psql -h 127.0.0.1 -U postgres -d barstock_rehearsal -v ON_ERROR_STOP=1 -c "SELECT 1/(CASE WHEN count(*)>0 THEN 1 ELSE 0 END) FROM company_audit WHERE action='UPDATE' AND table_name='public.suppliers' AND old_data->>'name'='Same supplier' AND new_data->>'name'='Changed by support';"
+          PGPASSWORD=barstock_ci psql -h 127.0.0.1 -U postgres -d barstock_rehearsal -v ON_ERROR_STOP=1 -c "SELECT 1/(CASE WHEN count(DISTINCT action)=3 AND bool_or(actor='master@example.invalid') THEN 1 ELSE 0 END) FROM company_audit WHERE action IN ('DEACTIVATE_USER','ACTIVATE_USER','RESET_USER_PASSWORD') AND reason LIKE 'Account ID %CI %reason%';"
+          PGPASSWORD=barstock_ci psql -h 127.0.0.1 -U postgres -d barstock_rehearsal -v ON_ERROR_STOP=1 -c "SELECT 1/(CASE WHEN count(*)=0 THEN 1 ELSE 0 END) FROM company_audit WHERE reason LIKE '%RecoveryPassword123%' OR reason LIKE '%AnotherTempPass123%';"
           PGPASSWORD=runtime_ci_fixture psql -h 127.0.0.1 -U barstock_runtime -d barstock_rehearsal -f tests/multi-tenant/rls.sql
           PGPASSWORD=barstock_ci psql -h 127.0.0.1 -U postgres -d barstock_ci -v ON_ERROR_STOP=1 -c "SELECT 1/(CASE WHEN to_regclass('public.companies') IS NULL THEN 1 ELSE 0 END);";

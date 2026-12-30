@@ -55,3 +55,17 @@ La navegación ADMIN incluye Localización (`/locations`); su API `/api/location
 Las consultas y escrituras de este módulo pasan por el contexto autenticado y las políticas RLS de PostgreSQL, incluidas las relaciones y los datos de prueba. Los identificadores de otra empresa no dan acceso. Consulte [Multiempresa y migración](../multiempresa/README.md); la activación requiere ensayo y asignación explícita de los datos existentes.
 
 El modo BARSTOCK_MAINTENANCE=true devuelve 503 sin tocar registros y mantiene GET /api/health para el corte controlado (ver guía multiempresa).
+
+### Ciclo de vida de cuentas (multiempresa)
+
+`Auth.tsx` muestra el estado de cada cuenta y un diálogo de baja/reactivación o recuperación con motivo; las acciones sólo se presentan en datos reales para los administradores y en soporte master. `CompanyController` y `CompanyAccounts` autorizan cada mutación por empresa, bloquean la propia cuenta y la baja del último administrador activo, y auditan el cambio sin incluir contraseñas. `AuthController` establece una generación de sesión al iniciar; `TenantFilter` compara dicha generación y el estado en la base antes de cada API autenticada. El cambio de contraseña propia conserva únicamente la sesión actual renovada; las demás deben iniciar sesión de nuevo. Recuperación usa contraseña temporal distinta con cambio obligatorio, no modifica el estado activo/inactivo. El detalle de endpoints, ensayo y migración V11 está en [Multiempresa](../multiempresa/README.md).
+
+```mermaid
+flowchart LR
+  A[Usuarios / Mi cuenta] --> B[API autenticada + CSRF]
+  B --> C[Revisión de actor y compañía]
+  C --> D[(app_users + generación de sesión)]
+  C --> E[(company_audit: sólo motivo y cuenta)]
+  D --> F[TenantFilter: próxima API]
+  F -->|Generación anterior o baja| G[401: iniciar sesión nuevamente]
+```

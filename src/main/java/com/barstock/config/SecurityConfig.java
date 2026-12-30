@@ -21,7 +21,7 @@ public class SecurityConfig {
     @Bean SecurityContextRepository securityContextRepository() { return new HttpSessionSecurityContextRepository(); }
     @Bean UserDetailsService userDetailsService(UserRepository users) {
         return email -> users.findByEmail(email).map(u -> User.withUsername(u.getEmail())
-                .password(u.getPasswordHash()).roles(u.getRole()).build())
+                .password(u.getPasswordHash()).roles(u.getRole()).disabled(!u.isActive()).build())
                 .orElseThrow(() -> new UsernameNotFoundException("Usuario no encontrado"));
     }
     @Bean SecurityFilterChain securityFilterChain(HttpSecurity http, SecurityContextRepository contexts, WorkspaceDataSource dataSource, com.barstock.tenant.Companies companies, UserRepository users) throws Exception {

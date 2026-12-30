@@ -2,6 +2,7 @@ package com.barstock.model;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.*;
+import org.hibernate.annotations.ColumnDefault;
 
 @Entity
 @Table(name = "app_users")
@@ -13,6 +14,12 @@ public class AppUser {
     @Column(nullable = false, length = 20) private String role = "USER";
     @Column(name="company_id") private Long companyId;
     @Column(name="must_change_password") private Boolean mustChangePassword=false;
+    @ColumnDefault("true") @Column(nullable=false) private boolean active=true;
+    @JsonIgnore @ColumnDefault("0") @Column(name="session_version",nullable=false) private long sessionVersion=0;
+    public boolean isActive(){return active;}
+    public void setActive(boolean active){this.active=active;}
+    public long getSessionVersion(){return sessionVersion;}
+    public void setSessionVersion(long version){this.sessionVersion=version;}
     public Long getCompanyId(){return companyId;}
     public void setCompanyId(Long id){companyId=id;}
     public boolean getMustChangePassword(){return Boolean.TRUE.equals(mustChangePassword);}
