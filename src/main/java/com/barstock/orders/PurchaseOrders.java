@@ -37,15 +37,17 @@ public class PurchaseOrders {
     public record Snapshot(String number,Long supplierId,String supplierName,String recipient,LocalDate deliveryDate,
             String customerName,String customerNumber,String deliveryAddress,String phone,String replyTo,String comment,
             List<Line> lines,BigDecimal total,Long locationId) {}
-    public record StoredSummary(String id,Instant createdAt,String createdBy,PurchaseOrder.Status status,String snapshot) {}
+    public record StoredSummary(String id,Instant createdAt,String createdBy,PurchaseOrder.Status status,String snapshot,PurchaseOrder.DeliveryStatus deliveryStatus) {}
     public record Summary(String id,Instant createdAt,String createdBy,PurchaseOrder.Status status,String number,
-            String supplierName,LocalDate deliveryDate,BigDecimal total,String customerName,Long locationId) {}
+            String supplierName,LocalDate deliveryDate,BigDecimal total,String customerName,Long locationId,PurchaseOrder.DeliveryStatus deliveryStatus) {}
     public record Page(List<Summary> items,boolean hasNext) {}
     public record Details(String id,Instant createdAt,String createdBy,PurchaseOrder.Status status,Instant sendStartedAt,
             Instant sentAt,String sentBy,Snapshot order,String subject,String disabledReason,String sendErrorCode,
-            String destinationChangedReason) {}
+            String providerMessageId,PurchaseOrder.DeliveryStatus deliveryStatus,Instant deliveryCheckedAt,Instant deliveryAttemptedAt,
+            String deliveryErrorCode,Instant deliveryReconciledAt,String deliveryReconciledBy,boolean deliveryLookupAllowed,String destinationChangedReason) {}
     public record Settings(LocalDate today,String disabledReason,String defaultReplyTo) {}
     public record BusinessDate(LocalDate today,long millisecondsUntilNextDay) {}
+    private record LookupClaim(String receipt,Snapshot snapshot,Instant attemptedAt) {}
     private record SendPackage(Snapshot snapshot,String html,byte[] csv,byte[] pdf) {}
     private record Intent(Long supplierId,Long locationId,LocalDate deliveryDate,String customerNumber,
             String phone,String replyTo,String comment,List<Selection> items) {}
@@ -167,7 +169,7 @@ public class PurchaseOrders {
         if(page<0||page>100000)throw bad("Página inválida.");
         var slice=orders.recent(PageRequest.of(page,25));
         return new Page(slice.getContent().stream().map(x->{var s=read(x.snapshot());
-            return new Summary(x.id(),x.createdAt(),x.createdBy(),x.status(),s.number(),s.supplierName(),s.deliveryDate(),s.total(),s.customerName(),s.locationId());}).toList(),slice.hasNext());
+            return new Summary(x.id(),x.createdAt(),x.createdBy(),x.status(),s.number(),s.supplierName(),s.deliveryDate(),s.total(),s.customerName(),s.locationId(),x.deliveryStatus());}).toList(),slice.hasNext());
     }
     public Document document(String id,String format) {
         var o=find(id);
@@ -205,18 +207,53 @@ public class PurchaseOrders {
             return new SendPackage(s,o.getHtml(),o.getCsv().getBytes(StandardCharsets.UTF_8),Base64.getDecoder().decode(o.getPdf()));
         });
         if(pkg==null)return get(id);
-        boolean accepted=false, notAttempted=false;
-        String error=null;
-        try {mail.send(pkg.snapshot(),pkg.html(),pkg.csv(),pkg.pdf());accepted=true;}
+        boolean notAttempted=false;
+        String receipt=null,error=null;
+        try {receipt=mail.send(pkg.snapshot(),pkg.html(),pkg.csv(),pkg.pdf());if(!OrderMail.validReceipt(receipt)){receipt=null;error="transport_uncertain";}}
         catch(OrderMail.SendFailure ex){error=ex.code();notAttempted=ex.notAttempted();}
         catch(Exception ex){error="transport_uncertain";}
-        final boolean sent=accepted, safe=notAttempted;final String code=error;
+        final boolean safe=notAttempted;final String code=error, acceptedReceipt=receipt;
         return tx.execute(ignored->{
             var o=orders.lockById(id).orElseThrow(PurchaseOrders::notFound);
+            if(o.getStatus()!=PurchaseOrder.Status.SENDING)return details(o);
             if(safe)o.rejectBeforeSend(code);
-            else o.finishSend(sent,calendar.now(),code);
+            else o.finishSend(acceptedReceipt,calendar.now(),code);
             return details(o);
         });
+    }
+    // A user-triggered, read-only provider lookup: no retry sends, no client-selected unrelated receipt.
+    private boolean deliveryLookupAllowed(){return !workspace.isDemo()&&
+        (com.barstock.tenant.TenantContext.current()==null||!com.barstock.tenant.TenantContext.current().master())&&mail.lookupDisabledReason()==null;}
+    public Details refreshDelivery(String id,String proposedReceipt,String actor){
+        if(!deliveryLookupAllowed())throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Consulta de entrega no disponible en este modo.");
+        if(proposedReceipt!=null&&!OrderMail.validReceipt(proposedReceipt))throw bad("Introduce un identificador de correo Resend válido.");
+        final String proposal=proposedReceipt==null?null:proposedReceipt.toLowerCase(Locale.ROOT);
+        var claim=tx.execute(ignored->{
+            var o=orders.lockById(id).orElseThrow(PurchaseOrders::notFound);Instant now=calendar.now().truncatedTo(java.time.temporal.ChronoUnit.MILLIS);
+            if(o.getStatus()==PurchaseOrder.Status.DRAFT)throw bad("No se ha intentado enviar este pedido.");
+            if(o.getStatus()==PurchaseOrder.Status.SENDING&&(o.getSendStartedAt()==null||now.isBefore(o.getSendStartedAt().plusSeconds(60))))
+                throw new ResponseStatusException(HttpStatus.CONFLICT,"El envío aún puede estar en curso. Espera al menos un minuto.");
+            String receipt=o.getProviderMessageId();
+            if(receipt!=null&&proposal!=null&&!receipt.equals(proposal))throw bad("El pedido ya tiene otra referencia de correo.");
+            if(receipt==null){if(proposal==null)throw bad("Se requiere la referencia de Resend a verificar.");receipt=proposal;}
+            if(o.getDeliveryAttemptedAt()!=null&&now.isBefore(o.getDeliveryAttemptedAt().plusSeconds(60)))
+                throw new ResponseStatusException(HttpStatus.TOO_MANY_REQUESTS,"Espera un minuto entre consultas de entrega.");
+            o.beginDeliveryCheck(now);return new LookupClaim(receipt,read(o.getSnapshot()),now);
+        });
+        PurchaseOrder.DeliveryStatus result=null;String error=null;
+        try{result=mail.lookup(claim.receipt(),claim.snapshot());if(result==null)error="lookup_unavailable";}
+        catch(OrderMail.LookupFailure ex){error=ex.code();}
+        catch(Exception ex){error="lookup_unavailable";}
+        final var checked=result;final var failure=error;
+        try{return tx.execute(ignored->{
+            var o=orders.lockById(id).orElseThrow(PurchaseOrders::notFound);
+            // Ignore late acknowledgments of superseded queries or a different receipt.
+            if(o.getStatus()==PurchaseOrder.Status.DRAFT||!Objects.equals(o.getDeliveryAttemptedAt(),claim.attemptedAt())||
+               (o.getProviderMessageId()!=null&&!o.getProviderMessageId().equals(claim.receipt())))return details(o);
+            if(checked==null)o.deliveryCheckFailed(failure);
+            else o.observeDelivery(claim.receipt(),checked,calendar.now(),actor);
+            return details(o);
+        });}catch(DataIntegrityViolationException ex){throw new ResponseStatusException(HttpStatus.CONFLICT,"No se pudo asociar la referencia de correo.");}
     }
     private PurchaseOrder find(String id){return orders.findById(id).orElseThrow(PurchaseOrders::notFound);}
     private Details exact(PurchaseOrder order,String hash,String actor){
@@ -250,7 +287,8 @@ public class PurchaseOrders {
     }
     private Details details(PurchaseOrder o,Snapshot s,String unavailable,String destination){
         return new Details(o.getId(),o.getCreatedAt(),o.getCreatedBy(),o.getStatus(),o.getSendStartedAt(),o.getSentAt(),o.getSentBy(),s,
-            "New order from "+s.customerName()+" (Order #"+s.number()+")",unavailable,o.getSendErrorCode(),destination);
+            "New order from "+s.customerName()+" (Order #"+s.number()+")",unavailable,o.getSendErrorCode(),o.getProviderMessageId(),o.getDeliveryStatus(),o.getDeliveryCheckedAt(),o.getDeliveryAttemptedAt(),
+            o.getDeliveryErrorCode(),o.getDeliveryReconciledAt(),o.getDeliveryReconciledBy(),deliveryLookupAllowed(),destination);
     }
     private String write(Object o){try{return json.writeValueAsString(o);}catch(Exception ex){throw new IllegalStateException("Cannot serialize order snapshot",ex);}}
     private Snapshot read(String text){try{return json.readValue(text,Snapshot.class);}catch(Exception ex){throw new IllegalStateException("Invalid stored order snapshot",ex);}}

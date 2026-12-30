@@ -15,6 +15,13 @@ public final class TenantDatabase {
         try(var q=c.prepareStatement("SELECT NOT (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb) AND NOT has_schema_privilege(current_user, ?, 'CREATE') FROM pg_roles WHERE rolname=current_user")){
             q.setString(1,schema);try(var r=q.executeQuery()){if(!r.next()||!r.getBoolean(1))throw new SQLException("Rol runtime no restringido");}
         }
+        try(var q=c.prepareStatement("""
+            SELECT count(*)=2 FROM information_schema.columns WHERE table_schema=? AND table_name='app_users'
+              AND is_nullable='NO' AND ((column_name='active' AND data_type='boolean')
+                 OR (column_name='session_version' AND data_type='bigint'))
+            """)){
+            q.setString(1,schema);try(var r=q.executeQuery()){if(!r.next()||!r.getBoolean(1))throw new SQLException("Falta migración de ciclo de vida de cuentas: "+schema);}
+        }
         var expected=new HashSet<>(BUSINESS);if(schema.equals("barstock_demo"))expected.add("app_users");
         try(var q=c.prepareStatement("""
             SELECT t.relname, t.relrowsecurity AND t.relforcerowsecurity AND NOT pg_has_role(t.relowner,'MEMBER'),

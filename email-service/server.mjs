@@ -11,10 +11,15 @@ const noControls = value => typeof value === 'string' && !/[\x00-\x1f\x7f]/.test
 const MAX_BODY = 5 * 1024 * 1024;
 const MAX_IN_FLIGHT = 4;
 const SEND_URL = 'https://api.resend.com/emails';
+const RECEIPT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const deliveryStates = new Map(Object.entries({sent:'ACCEPTED',queued:'ACCEPTED',delivered:'DELIVERED',bounced:'BOUNCED',
+  delivery_delayed:'DELAYED',failed:'FAILED',suppressed:'SUPPRESSED',complained:'COMPLAINED',opened:'ACTIVITY',clicked:'ACTIVITY'}));
+const deliveryState = event => deliveryStates.get(event) ?? 'UNKNOWN';
 
-export function createServer({ token, apiKey, from, enabled = false, sendFetch = fetch, sendTimeout = 8000 } = {}) {
+
+export function createServer({ token, apiKey, statusApiKey, from, enabled = false, sendFetch = fetch, statusFetch = fetch, sendTimeout = 8000 } = {}) {
   let active = 0;
-  let latest = 'none';
+  let latest = 'none', nextLookupAt = 0;
   const configured = enabled && typeof token === 'string' && token.length >= 32 &&
     typeof apiKey === 'string' && apiKey.length > 5 && email(from);
   function safeAuth(req) {
@@ -33,6 +38,37 @@ export function createServer({ token, apiKey, from, enabled = false, sendFetch =
     if (!safeAuth(req)) return reject(res, 401, 'unauthorized');
     if (req.method === 'GET' && req.url === '/status') {
       return respond(res, configured ? 200 : 503, configured ? 'ready' : 'not_configured', {latest});
+    }
+    if (req.method === 'POST' && req.url === '/delivery-status') {
+      // Resend's retrieval permission requires Full access; keep separate optional key here only.
+      if (typeof statusApiKey !== 'string' || statusApiKey.length < 6)
+        return respond(res, 503, 'lookup_not_configured');
+      if (active >= MAX_IN_FLIGHT || Date.now() < nextLookupAt) return respond(res, 503, 'busy');
+      if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] ?? '') || Number(req.headers['content-length'] || 0) > 4096)
+        return respond(res, 400, 'receipt_unverified');
+      active++;
+      try {
+        let size=0; const chunks=[];
+        for await(const chunk of req){ size+=chunk.length; if(size>4096)return respond(res,400,'receipt_unverified');chunks.push(chunk); }
+        let input;
+        try{input=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{return respond(res,400,'receipt_unverified');}
+        if(!input || typeof input.messageId!=='string' || !RECEIPT.test(input.messageId) || !email(input.recipient) ||
+          !noControls(input.subject) || input.subject.length>240)return respond(res,400,'receipt_unverified');
+        if(Date.now()<nextLookupAt)return respond(res,503,'busy');
+        nextLookupAt=Date.now()+1000;
+        const upstream=await statusFetch(SEND_URL+'/'+input.messageId.toLowerCase(),{method:'GET',redirect:'error',
+          signal:AbortSignal.timeout(sendTimeout),headers:{Authorization:'Bearer '+statusApiKey}});
+        if(!upstream.ok){await upstream.body?.cancel().catch(()=>{});
+          return respond(res,upstream.status===404?404:502,upstream.status===404?'receipt_unverified':'lookup_unavailable');}
+        const receipt=await upstream.json();
+        if(receipt?.object!=='email'||typeof receipt.id!=='string'||receipt.id.toLowerCase()!==input.messageId.toLowerCase()||
+          receipt.subject!==input.subject||!Array.isArray(receipt.to)||receipt.to.length!==1||
+          typeof receipt.to[0]!=='string'||receipt.to[0].toLowerCase()!==input.recipient.toLowerCase())
+          return respond(res,404,'receipt_unverified');
+        // Never return or log message body, addresses, recipient data, or other provider metadata.
+        return respond(res,200,'verified',{messageId:input.messageId.toLowerCase(),deliveryStatus:deliveryState(receipt.last_event)});
+      } catch {return respond(res,502,'lookup_unavailable');}
+      finally{active--;}
     }
     if (req.method !== 'POST' || req.url !== '/send') return reject(res, 404, 'not_found');
     if (!configured) return reject(res, 503, 'not_configured');
@@ -81,7 +117,7 @@ export function createServer({ token, apiKey, from, enabled = false, sendFetch =
         return respond(res, 502, latest, {attempted:true});
       }
       const receipt = await upstream.json();
-      if (typeof receipt?.id !== 'string' || !receipt.id || receipt.id.length > 100) {
+      if (typeof receipt?.id !== 'string' || !RECEIPT.test(receipt.id)) {
         latest = 'provider_uncertain';
         return respond(res, 502, latest, {attempted:true});
       }
@@ -100,7 +136,7 @@ export function createServer({ token, apiKey, from, enabled = false, sendFetch =
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const server = createServer({
-    token:process.env.MAIL_INTERNAL_TOKEN, apiKey:process.env.RESEND_API_KEY,
+    token:process.env.MAIL_INTERNAL_TOKEN, apiKey:process.env.RESEND_API_KEY, statusApiKey:process.env.RESEND_STATUS_API_KEY,
     from:process.env.MAIL_FROM, enabled:process.env.MAIL_SEND_ENABLED === 'true'
   });
   server.listen(Number(process.env.PORT || 8080), '::', () => console.log('BarStock email service listening'));

@@ -16,7 +16,7 @@ export async function request<T>(path:string,options:RequestInit={}):Promise<T>{
  }
  const response=await fetch(`/api${path}`,{...options,headers,credentials:'same-origin'})
  if(!response.ok){
-  if(response.status===401 && !path.startsWith('/auth/')) window.dispatchEvent(new Event('session-expired'))
+  if(response.status===401 && (!path.startsWith('/auth/')||path==='/auth/password')) window.dispatchEvent(new Event('session-expired'))
   const error=await response.json().catch(()=>({}))
   throw new ApiError(error.message || (response.status===400?'Revisa los datos del formulario.':response.status===413?'La imagen debe pesar como máximo 2 MB.':'No se pudo completar la operación.'), response.status)
  }
@@ -49,11 +49,12 @@ export const locationsApi={
  create:(body:unknown)=>request<BarLocation>('/locations',post(body)),
  update:(id:number,body:unknown)=>request<BarLocation>('/locations/'+id,{method:'PUT',body:JSON.stringify(body)}),
 }
+export type DeliveryStatus='ACCEPTED'|'DELIVERED'|'BOUNCED'|'DELAYED'|'FAILED'|'SUPPRESSED'|'COMPLAINED'|'ACTIVITY'|'UNKNOWN'
 export type PurchaseStatus='DRAFT'|'SENDING'|'SENT'|'UNCERTAIN'
 export type PurchaseLine={productId:number;sku:string;name:string;quantity:number;unit:string;unitPrice:number|null;total:number|null}
 export type PurchaseSnapshot={number:string;supplierId:number;supplierName:string;recipient:string;deliveryDate:string;customerName:string;customerNumber:string;deliveryAddress:string;phone:string;replyTo:string;comment:string;lines:PurchaseLine[];total:number|null;locationId?:number|null}
-export type PurchaseDetails={id:string;createdAt:string;createdBy:string;status:PurchaseStatus;sendStartedAt:string|null;sentAt:string|null;sentBy:string|null;order:PurchaseSnapshot;subject:string;disabledReason:string|null;sendErrorCode?:string|null;destinationChangedReason?:string|null}
-export type PurchaseSummary={id:string;number:string;createdAt:string;createdBy:string;supplierName:string;deliveryDate:string;status:PurchaseStatus;total:number|null;customerName:string;locationId?:number|null}
+export type PurchaseDetails={id:string;createdAt:string;createdBy:string;status:PurchaseStatus;sendStartedAt:string|null;sentAt:string|null;sentBy:string|null;order:PurchaseSnapshot;subject:string;disabledReason:string|null;sendErrorCode?:string|null;providerMessageId?:string|null;deliveryStatus?:DeliveryStatus|null;deliveryCheckedAt?:string|null;deliveryAttemptedAt?:string|null;deliveryErrorCode?:string|null;deliveryReconciledAt?:string|null;deliveryReconciledBy?:string|null;deliveryLookupAllowed?:boolean;destinationChangedReason?:string|null}
+export type PurchaseSummary={id:string;number:string;createdAt:string;createdBy:string;supplierName:string;deliveryDate:string;status:PurchaseStatus;total:number|null;customerName:string;locationId?:number|null;deliveryStatus?:DeliveryStatus|null}
 export type PurchaseInput={requestId:string;supplierId:number;locationId:number;deliveryDate:string;customerNumber:string;phone:string;replyTo:string;comment:string;items:{productId:number;supplierSku:string;quantity:number}[]}
 export const purchaseOrdersApi={
  businessDate:(signal?:AbortSignal)=>request<{today:string;millisecondsUntilNextDay:number}>('/purchase-orders/business-date',{signal,cache:'no-store'}),
@@ -62,6 +63,7 @@ export const purchaseOrdersApi={
  catalog:(id:number,signal:AbortSignal)=>request<InvoiceProductOption[]>('/purchase-orders/catalog/'+id,{signal}),
  create:(input:PurchaseInput)=>request<PurchaseDetails>('/purchase-orders',post(input)),
  get:(id:string)=>request<PurchaseDetails>('/purchase-orders/'+id,{cache:'no-store'}),
+ deliveryStatus:(id:string,messageId?:string)=>request<PurchaseDetails>('/purchase-orders/'+id+'/delivery-status',post({messageId})),
  send:(id:string,expectedRecipient:string)=>request<PurchaseDetails>('/purchase-orders/'+id+'/send',post({confirmed:true,expectedRecipient})),
  document:(id:string,format:'pdf'|'csv')=>workspaceAsset('/api/purchase-orders/'+id+'/documents/'+format),
 }

@@ -1,6 +1,7 @@
 package com.barstock.orders;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.barstock.model.PurchaseOrder.DeliveryStatus;
 import jakarta.mail.internet.InternetAddress;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -26,6 +27,9 @@ public class OrderMail {
     public String defaultReplyTo(){return validEmail(defaultReplyTo)?defaultReplyTo:"";}
     public String disabledReason(){
         if(!enabled)return "Envío de pedidos deshabilitado. Solicita configuración al administrador.";
+        return lookupDisabledReason();
+    }
+    public String lookupDisabledReason(){
         try {
             var uri=URI.create(baseUrl);
             if(!Set.of("http","https").contains(uri.getScheme())||uri.getHost()==null||uri.getUserInfo()!=null||
@@ -59,10 +63,12 @@ public class OrderMail {
     private HttpRequest.Builder request(String path,Duration timeout) {
         return HttpRequest.newBuilder(URI.create(baseUrl+path)).timeout(timeout).header("Authorization","Bearer "+token);
     }
-    public void send(PurchaseOrders.Snapshot snapshot,String html,byte[] csv,byte[] pdf) throws Exception {
+    public static boolean validReceipt(String value){return value!=null&&value.matches("(?i)[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}");}
+    private static String subject(PurchaseOrders.Snapshot snapshot){return "New order from "+snapshot.customerName()+" (Order #"+snapshot.number()+")";}
+    public String send(PurchaseOrders.Snapshot snapshot,String html,byte[] csv,byte[] pdf) throws Exception {
         if(disabledReason()!=null)throw new SendFailure("not_configured",true);
         var payload=Map.of("number",snapshot.number(),"recipient",snapshot.recipient(),"replyTo",snapshot.replyTo(),
-            "subject","New order from "+snapshot.customerName()+" (Order #"+snapshot.number()+")",
+            "subject",subject(snapshot),
             "html",html,"csv",Base64.getEncoder().encodeToString(csv),"pdf",Base64.getEncoder().encodeToString(pdf));
         try {
             var response=client.send(request("/send",Duration.ofSeconds(12))
@@ -70,7 +76,7 @@ public class OrderMail {
                 HttpResponse.BodyHandlers.ofString());
             var body=json.readTree(response.body());String code=body.path("code").asText();
             if(response.statusCode()==200&&"accepted".equals(code)&&body.path("attempted").asBoolean()&&
-                body.hasNonNull("messageId")&&!body.path("messageId").asText().isBlank())return;
+                body.path("messageId").isTextual()&&validReceipt(body.path("messageId").asText()))return body.path("messageId").asText().toLowerCase(Locale.ROOT);
             if(body.has("attempted")&&body.path("attempted").isBoolean()&&!body.path("attempted").asBoolean()&&
                 Set.of("not_configured","busy","invalid_request","unauthorized").contains(code)&&
                 Set.of(400,401,413,415,503).contains(response.statusCode()))
@@ -81,5 +87,27 @@ public class OrderMail {
         }catch(SendFailure ex){throw ex;}
         catch(InterruptedException ex){Thread.currentThread().interrupt();throw new SendFailure("transport_uncertain",false);}
         catch(Exception ex){throw new SendFailure("transport_uncertain",false);}
+    }
+    public static class LookupFailure extends Exception {
+        private final String code;
+        LookupFailure(String code){super(code);this.code=code;}
+        public String code(){return code;}
+    }
+    // Only the private service can query Resend. The provider payload is never passed through.
+    public DeliveryStatus lookup(String receipt,PurchaseOrders.Snapshot snapshot)throws LookupFailure {
+        if(lookupDisabledReason()!=null)throw new LookupFailure("not_configured");
+        if(!validReceipt(receipt))throw new LookupFailure("invalid_receipt");
+        try{
+            var body=Map.of("messageId",receipt,"recipient",snapshot.recipient(),"subject",subject(snapshot));
+            var response=client.send(request("/delivery-status",Duration.ofSeconds(10))
+                .header("Content-Type","application/json").POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body))).build(),HttpResponse.BodyHandlers.ofString());
+            var result=json.readTree(response.body());String code=result.path("code").asText();
+            if(response.statusCode()==200&&"verified".equals(code)&&receipt.equalsIgnoreCase(result.path("messageId").asText()))
+                try{return DeliveryStatus.valueOf(result.path("deliveryStatus").asText());}catch(IllegalArgumentException ex){throw new LookupFailure("lookup_unavailable");}
+            if(Set.of("lookup_not_configured","busy","receipt_unverified").contains(code))throw new LookupFailure(code);
+            throw new LookupFailure("lookup_unavailable");
+        }catch(LookupFailure ex){throw ex;}
+        catch(InterruptedException ex){Thread.currentThread().interrupt();throw new LookupFailure("lookup_unavailable");}
+        catch(Exception ex){throw new LookupFailure("lookup_unavailable");}
     }
 }
