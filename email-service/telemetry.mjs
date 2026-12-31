@@ -1,6 +1,6 @@
 import { randomUUID, createHash, timingSafeEqual } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
-const allowedRoutes = new Set(['GET /health','GET /status','POST /send','POST /delivery-status']);
+const allowedRoutes = new Set(['GET /health','GET /status','POST /send','POST /send-managers-report','GET /report-status','POST /delivery-status']);
 const bins = [1,5,10,20,50,100,200,500,1000,2000,5000,10000,30000,60000,120000,300000,600000,3600000];
 const bucketMs=10000;
 const hash=value=>createHash('sha256').update(value).digest();

@@ -18,12 +18,34 @@ const deliveryStates = new Map(Object.entries({sent:'ACCEPTED',queued:'ACCEPTED'
   delivery_delayed:'DELAYED',failed:'FAILED',suppressed:'SUPPRESSED',complained:'COMPLAINED',opened:'ACTIVITY',clicked:'ACTIVITY'}));
 const deliveryState = event => deliveryStates.get(event) ?? 'UNKNOWN';
 
+// Report-specific contract: no client-controlled sender, subject, attachment name or HTML.
+const reportSubject = input => input.location + ' — Managers Notes | ' + input.date.slice(8,10)+'/'+input.date.slice(5,7)+'/'+input.date.slice(0,4)+' [Report #'+input.reference+']';
+const date = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value) &&
+  Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0,10) === value;
+const escapeHtml = text => text.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;');
+function validManagersReport(input){
+  return input && typeof input.reference === 'string' && RECEIPT.test(input.reference) &&
+    email(input.recipient) && noControls(input.location) && input.location.trim().length > 0 &&
+    input.location.length <= 120 && date(input.date) && b64(input.pdf) &&
+    Buffer.from(input.pdf,'base64').subarray(0,5).equals(Buffer.from('%PDF-'));
+}
+function managersPayload(input,from){
+  const label=input.date.slice(8,10)+'/'+input.date.slice(5,7)+'/'+input.date.slice(0,4);
+  return {from:'BarStock <'+from+'>',to:[input.recipient],subject:reportSubject(input),
+    html:'<div style="font:15px Arial,sans-serif;color:#17251e"><h2 style="background:#126b49;color:white;padding:16px">'+escapeHtml(input.location)+'</h2>'+
+      '<h3>Managers Notes | '+label+'</h3><p>Please find attached the finalized Managers Notes report for this business day.</p><p>Kind regards,<br>BarStock</p></div>',
+    text:'Managers Notes | '+label+'\nPlease find attached the finalized Managers Notes report for this business day.\nKind regards,\nBarStock',
+    attachments:[{filename:'Managers-Notes-'+input.date+'.pdf',content:input.pdf}]};
+}
 
-export function createServer({ token, apiKey, statusApiKey, from, enabled = false, sendFetch = fetch, statusFetch = fetch, sendTimeout = 8000, telemetry = null } = {}) {
+
+
+export function createServer({ token, apiKey, statusApiKey, from, enabled = false, reportEnabled = false, sendFetch = fetch, statusFetch = fetch, sendTimeout = 8000, telemetry = null } = {}) {
   let active = 0;
-  let latest = 'none', nextLookupAt = 0;
+  let latest = 'none', latestReport = 'none', nextLookupAt = 0;
   const configured = enabled && typeof token === 'string' && token.length >= 32 &&
     typeof apiKey === 'string' && apiKey.length > 5 && email(from);
+  const reportConfigured = configured && reportEnabled;
   function safeAuth(req) {
     if (typeof token !== 'string' || token.length < 32) return false;
     const supplied = Buffer.from(req.headers.authorization || '');
@@ -47,13 +69,16 @@ export function createServer({ token, apiKey, statusApiKey, from, enabled = fals
     if(telemetry){
       const start=performance.now();
       // Strip arbitrary paths immediately; only exact server-defined routes are retained.
-      const route=['GET /health','GET /status','POST /send','POST /delivery-status'].includes(req.method+' '+req.url)?req.method+' '+req.url:'';
+      const route=['GET /health','GET /status','POST /send','POST /send-managers-report','GET /report-status','POST /delivery-status'].includes(req.method+' '+req.url)?req.method+' '+req.url:'';
       res.once('finish',()=>telemetry.request(route,res.statusCode,performance.now()-start));
     }
     if (req.method === 'GET' && req.url === '/health') return respond(res, 200, 'alive');
     if (!safeAuth(req)) return reject(res, 401, 'unauthorized');
     if (req.method === 'GET' && req.url === '/status') {
       return respond(res, configured ? 200 : 503, configured ? 'ready' : 'not_configured', {latest});
+    }
+    if (req.method === 'GET' && req.url === '/report-status') {
+      return respond(res, reportConfigured ? 200 : 503, reportConfigured ? 'ready' : 'not_configured', {latest:latestReport});
     }
     if (req.method === 'POST' && req.url === '/delivery-status') {
       // Resend's retrieval permission requires Full access; keep separate optional key here only.
@@ -86,8 +111,10 @@ export function createServer({ token, apiKey, statusApiKey, from, enabled = fals
       } catch {return respond(res,502,'lookup_unavailable');}
       finally{active--;}
     }
-    if (req.method !== 'POST' || req.url !== '/send') return reject(res, 404, 'not_found');
-    if (!configured) return reject(res, 503, 'not_configured');
+    const isReport = req.url === '/send-managers-report';
+    const record = value => {if(isReport)latestReport=value;else latest=value;return value;};
+    if (req.method !== 'POST' || (!isReport && req.url !== '/send')) return reject(res, 404, 'not_found');
+    if (!(isReport ? reportConfigured : configured)) return reject(res, 503, 'not_configured');
     if (active >= MAX_IN_FLIGHT) return reject(res, 503, 'busy');
     if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] ?? '')) return reject(res, 415, 'invalid_request');
     if (Number(req.headers['content-length'] || 0) > MAX_BODY) return reject(res, 413, 'invalid_request');
@@ -104,15 +131,15 @@ export function createServer({ token, apiKey, statusApiKey, from, enabled = fals
       let order;
       try { order = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
       catch { return reject(res, 400, 'invalid_request'); }
-      if (!order || !ORDER.test(order.number ?? '') ||
+      if (isReport ? !validManagersReport(order) : (!order || !ORDER.test(order.number ?? '') ||
           !email(order.recipient) || !email(order.replyTo) ||
           !noControls(order.subject) || order.subject.length > 240 ||
           !order.subject.endsWith('(Order #' + order.number + ')') ||
           typeof order.html !== 'string' || !order.html || order.html.length > 1_048_576 ||
-          !b64(order.csv) || !b64(order.pdf) || !Buffer.from(order.pdf,'base64').subarray(0,5).equals(Buffer.from('%PDF-'))) {
+          !b64(order.csv) || !b64(order.pdf) || !Buffer.from(order.pdf,'base64').subarray(0,5).equals(Buffer.from('%PDF-')))) {
         return reject(res, 400, 'invalid_request');
       }
-      const payload = {
+      const payload = isReport ? managersPayload(order,from) : {
         from: 'BarStock <' + from + '>',
         to: [order.recipient], reply_to: [order.replyTo], subject: order.subject,
         html: order.html, text: 'Order #' + order.number + '\nSee attached order documents.',
@@ -124,28 +151,27 @@ export function createServer({ token, apiKey, statusApiKey, from, enabled = fals
       attempted = true;
       const upstream = await sendFetch(SEND_URL, {
         method:'POST', redirect:'error', signal: AbortSignal.timeout(sendTimeout),
-        headers:{Authorization:'Bearer ' + apiKey,'Content-Type':'application/json','Idempotency-Key':'barstock-order/' + order.number},
+        headers:{Authorization:'Bearer ' + apiKey,'Content-Type':'application/json','Idempotency-Key':isReport ? 'barstock-managers-report/' + order.reference : 'barstock-order/' + order.number},
         body: JSON.stringify(payload)
       });
       if (!upstream.ok) {
         observe('failed',upstream.status>=500?'down':'unknown');
         // Do not return or log provider body (may contain personal information).
         await upstream.body?.cancel().catch(()=>{});
-        latest = upstream.status >= 400 && upstream.status < 500 && upstream.status !== 409 ? 'provider_rejected' : 'provider_uncertain';
-        return respond(res, 502, latest, {attempted:true});
+        const code = record(upstream.status >= 400 && upstream.status < 500 && upstream.status !== 409 ? 'provider_rejected' : 'provider_uncertain');
+        return respond(res, 502, code, {attempted:true});
       }
       const receipt = await upstream.json();
       if (typeof receipt?.id !== 'string' || !RECEIPT.test(receipt.id)) {
         observe('failed','unknown');
-        latest = 'provider_uncertain';
-        return respond(res, 502, latest, {attempted:true});
+        return respond(res, 502, record('provider_uncertain'), {attempted:true});
       }
       observe('accepted','up');
-      latest = 'accepted';
+      record('accepted');
       return respond(res, 200, 'accepted', {attempted:true, messageId:receipt.id});
     } catch {
       const code = attempted ? 'provider_uncertain' : 'invalid_request';
-      if (attempted) {latest = code;observe('failed','down');}
+      if (attempted) {record(code);observe('failed','down');}
       if (!res.headersSent) respond(res, attempted ? 502 : 400, code, {attempted});
     } finally { active--; }
   });
@@ -158,7 +184,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const telemetry = createTelemetry(readTelemetryConfig(process.env));
   const server = createServer({telemetry,
     token:process.env.MAIL_INTERNAL_TOKEN, apiKey:process.env.RESEND_API_KEY, statusApiKey:process.env.RESEND_STATUS_API_KEY,
-    from:process.env.MAIL_FROM, enabled:process.env.MAIL_SEND_ENABLED === 'true'
+    from:process.env.MAIL_FROM, enabled:process.env.MAIL_SEND_ENABLED === 'true', reportEnabled:process.env.MAIL_MANAGERS_REPORT_ENABLED === 'true'
   });
   server.listen(Number(process.env.PORT || 8080), '::', () => console.log('BarStock email service listening'));
   process.once('SIGTERM', () => { server.close(()=>process.exit(0)); setTimeout(()=>process.exit(0),10000).unref(); });

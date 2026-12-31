@@ -83,3 +83,48 @@ test('bounce, missing permissions and ambiguity never trigger a send',async t=>{
  const call=await run(t,{statusApiKey:'synthetic-status-key',sendFetch:async()=>{throw Error('must not send')},statusFetch:async()=>new Response(JSON.stringify({object:'email',id:receiptId,to:[order.recipient],subject:order.subject,last_event:'bounced'}),{status:200})});
  assert.deepEqual(await (await call('/delivery-status',input)).json(),{code:'verified',messageId:receiptId,deliveryStatus:'BOUNCED'});
 });
+
+const managersReport={reference:'12345678-1000-4000-8000-000000000001',
+ recipient:'manager@example.invalid',location:'Example & <Cafe>',date:'2026-12-30',
+ pdf:Buffer.from('%PDF-1.7 synthetic report').toString('base64')};
+test('Managers Notes is independently disabled until authorized; existing order route stays ready',async t=>{
+ let sent=0;const call=await run(t,{sendFetch:async()=>{sent++;return new Response(JSON.stringify({id:receiptId}),{status:200})}});
+ assert.equal((await call('/report-status')).status,503);
+ assert.deepEqual(await (await call('/send-managers-report',managersReport)).json(),{code:'not_configured',attempted:false});
+ assert.equal(sent,0);
+ assert.equal((await call('/send',order)).status,200);assert.equal(sent,1);
+});
+test('report contract produces exactly one PDF attachment, escaped HTML, unique subject and isolated idempotency',async t=>{
+ let captured;
+ const call=await run(t,{reportEnabled:true,sendFetch:async(url,options)=>{
+ captured={url,options,body:JSON.parse(options.body)};return new Response(JSON.stringify({id:receiptId}),{status:200})}});
+ assert.equal((await call('/report-status')).status,200);
+ const r=await call('/send-managers-report',{...managersReport,from:'bad@other.invalid',subject:'injected',html:'<script>unexpected</script>'});
+ assert.equal(r.status,200);assert.equal((await r.json()).messageId,receiptId);
+ assert.equal(captured.url,'https://api.resend.com/emails');
+ assert.equal(captured.options.headers['Idempotency-Key'],'barstock-managers-report/'+managersReport.reference);
+ assert.equal(captured.body.from,'BarStock <orders@example.invalid>');
+ assert.deepEqual(captured.body.to,[managersReport.recipient]);
+ assert.equal(captured.body.subject,'Example & <Cafe> — Managers Notes | 30/12/2026 [Report #'+managersReport.reference+']');
+ assert.match(captured.body.html,/Example &amp; &lt;Cafe&gt;/);
+ assert.doesNotMatch(captured.body.html,/unexpected|<script>/);
+ assert.deepEqual(captured.body.attachments,[{filename:'Managers-Notes-2026-12-30.pdf',content:managersReport.pdf}]);
+ assert.equal((await (await call('/status')).json()).latest,'none');
+ assert.equal((await (await call('/report-status')).json()).latest,'accepted');
+});
+test('invalid report dates/recipients/documents and unauthenticated calls never contact provider',async t=>{
+ let sent=0;const call=await run(t,{reportEnabled:true,sendFetch:async()=>{sent++;}});
+ assert.equal((await call('/send-managers-report',managersReport,'invalid')).status,401);
+ for(const invalid of [{date:'2026-02-31'},{date:'../../other'},{location:'\nBcc: other@example.invalid'},
+   {recipient:'a@example.invalid,b@example.invalid'},{reference:'not-a-uuid'},{pdf:Buffer.from('plain text').toString('base64')}]) {
+   const r=await call('/send-managers-report',{...managersReport,...invalid});
+   assert.equal(r.status,400);assert.equal((await r.json()).attempted,false);
+ }
+ assert.equal(sent,0);
+});
+test('report transport uncertainty does not leak provider response; same idempotency key on retry',async t=>{
+ let keys=[];const call=await run(t,{reportEnabled:true,sendFetch:async(url,options)=>{keys.push(options.headers['Idempotency-Key']);throw Error('network');}});
+ const r=await call('/send-managers-report',managersReport);
+ assert.deepEqual(await r.json(),{code:'provider_uncertain',attempted:true});
+ assert.equal(keys.length,1);assert.equal(keys[0],'barstock-managers-report/'+managersReport.reference);
+});

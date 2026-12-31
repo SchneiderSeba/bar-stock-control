@@ -5,7 +5,7 @@ psql=(psql -h 127.0.0.1 -U postgres -d barstock_ci -v ON_ERROR_STOP=1)
 "${psql[@]}" -c "CREATE SCHEMA barstock_demo; CREATE ROLE barstock_runtime LOGIN PASSWORD 'runtime_ci_fixture' NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB"
 for schema in public barstock_demo; do
  for file in $(find src/main/resources/db/migration/postgresql -name 'V*.sql' | sort -V); do
-  if [[ $(basename "$file") =~ ^V(11|12|13|14)__ ]]; then continue; fi # Exercise owner-managed upgrades; V13/V14 are also created by prepare-legacy.
+  if [[ $(basename "$file") =~ ^V(11|12|13|14|15)__ ]]; then continue; fi # Exercise owner-managed upgrades; V13/V14/V15 are also created by prepare-legacy.
   if [[ $schema == barstock_demo && $(basename "$file") =~ ^V(6|7|8|9|10)__ ]]; then continue; fi
   # Each migration is transactional; V3 uses LOCK TABLE.
   PGOPTIONS="-c search_path=$schema" "${psql[@]}" -1 -f "$file"
@@ -25,5 +25,6 @@ psql=(psql -h 127.0.0.1 -U postgres -d barstock_rehearsal -v ON_ERROR_STOP=1)
 "${psql[@]}" -f database/multi-tenant/purchase-order-delivery.sql
 "${psql[@]}" -v runtime_role=barstock_runtime -f database/multi-tenant/managers-notes.sql
 "${psql[@]}" -v runtime_role=barstock_runtime -f database/multi-tenant/managers-notes-toast.sql
+"${psql[@]}" -v runtime_role=barstock_runtime -f database/multi-tenant/managers-notes-mail.sql
 MASTER_HASH=$(python3 -c 'import bcrypt; print(bcrypt.hashpw(b"MasterTest12345", bcrypt.gensalt()).decode())')
 "${psql[@]}" -v master_email='master@example.invalid' -v master_bcrypt="$MASTER_HASH" -f database/multi-tenant/provision-master.sql

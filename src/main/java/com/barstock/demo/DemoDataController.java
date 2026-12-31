@@ -37,7 +37,8 @@ public class DemoDataController {
     private static final List<String> TABLES = List.of(
         "tip_hours", "tip_day", "planned_shifts", "shift_entries", "tip_period", "tip_employee", "labor_targets",
         "sales_recipe_links", "sales_item_recipes", "sales_reports", "menu_recipes", "stock_movements",
-        "manager_toast_empty_days", "manager_toast_receipts", "manager_toast_sales", "manager_toast_configs", "purchase_orders", "managers_notes", "bar_locations", "invoice_payments", "supplier_invoice_items", "supplier_invoices", "product_supplier_skus", "products", "suppliers", "app_users"
+        "manager_toast_empty_days", "manager_note_mail_deliveries", "manager_note_mail_documents", "manager_note_mail_config",
+        "manager_toast_receipts", "manager_toast_sales", "manager_toast_configs", "purchase_orders", "managers_notes", "bar_locations", "invoice_payments", "supplier_invoice_items", "supplier_invoices", "product_supplier_skus", "products", "suppliers", "app_users"
     );
     private final WorkspaceDataSource workspace;
     private final JdbcTemplate db;

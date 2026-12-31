@@ -77,3 +77,5 @@ se excluyen pedidos de prueba, y no se ejecutan consultas adicionales ni envíos
 en sus consultas existentes. El colector recibe únicamente agregados acumulados;
 no recibe referencias, destinatarios, documentos, ni datos de ninguna empresa.
 No cambia la interfaz de pedidos ni las reglas de envío o BD.
+
+El mismo microservicio admite opcionalmente informes diarios a través de una ruta y bandera separadas (ver [Managers Notes](../managers-notes/README.md#pdf-diario-y-envío-manual-mediante-correo-privado)). Los estados de preparación y los destinatarios de reportes no alteran pedidos ni el estado de su ruta de disponibilidad.
