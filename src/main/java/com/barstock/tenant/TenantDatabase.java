@@ -6,7 +6,7 @@ import java.lang.reflect.*;
 
 /** RLS is authoritative for ORM, native queries, blobs and aggregates. */
 public final class TenantDatabase {
-    public static final Set<String> BUSINESS=Set.of("bar_locations","invoice_payments","labor_targets","menu_recipes","planned_shifts",
+    public static final Set<String> BUSINESS=Set.of("bar_locations","invoice_payments","labor_targets","managers_notes","menu_recipes","planned_shifts",
         "product_supplier_skus","products","purchase_orders","sales_item_recipes","sales_recipe_links","sales_reports",
         "shift_entries","stock_movements","supplier_invoice_items","supplier_invoices","suppliers","tip_day","tip_employee","tip_hours","tip_period");
     private TenantDatabase(){}

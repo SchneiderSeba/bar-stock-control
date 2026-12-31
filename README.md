@@ -438,3 +438,7 @@ Con una cuenta administradora, abrí **Datos de prueba**, generá un juego ficti
 
 ## Multiempresa (rama de integración)
 Consulte [arquitectura y procedimiento de migración](docs/modules/multiempresa/README.md). No habilitar en producción sin ensayar la restauración y verificar titularidad de registros.
+
+## Managers Notes
+
+General Management → **Managers Notes** organiza informes diarios por local y quincena. Permite registrar Opening, Closing, Kitchen, checklist con atribución y editar y eliminar notas de borrador antes de finalizarlos. Los reportes finalizados son inmutables. La integración externa Toast/PDF/correo se incorpora por etapas; no se consultan APIs ni se envían correos en esta base inicial. [Guía del módulo](docs/modules/managers-notes/README.md).

@@ -10,6 +10,7 @@ SET LOCAL search_path=public;
 \ir ../../src/main/resources/db/migration/postgresql/V8__purchase_order_mail_status.sql
 \ir ../../src/main/resources/db/migration/postgresql/V9__bar_locations.sql
 \ir ../../src/main/resources/db/migration/postgresql/V10__company_identity_preparation.sql
+\ir ../../src/main/resources/db/migration/postgresql/V13__managers_notes.sql
 SET LOCAL search_path=barstock_demo;
 \ir ../../src/main/resources/db/migration/postgresql/V2__ledger_workspace_and_query_indexes.sql
 \ir ../../src/main/resources/db/migration/postgresql/V4__invoice_payment_audit.sql
@@ -19,6 +20,7 @@ SET LOCAL search_path=barstock_demo;
 \ir ../../src/main/resources/db/migration/postgresql/V8__purchase_order_mail_status.sql
 \ir ../../src/main/resources/db/migration/postgresql/V9__bar_locations.sql
 \ir ../../src/main/resources/db/migration/postgresql/V10__company_identity_preparation.sql
+\ir ../../src/main/resources/db/migration/postgresql/V13__managers_notes.sql
 -- The ORM stores recipe_id as a scalar; older Hibernate-built schemas may lack this FK.
 DO $$
 DECLARE ns text;

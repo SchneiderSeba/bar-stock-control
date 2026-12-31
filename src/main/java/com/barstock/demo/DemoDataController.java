@@ -37,7 +37,7 @@ public class DemoDataController {
     private static final List<String> TABLES = List.of(
         "tip_hours", "tip_day", "planned_shifts", "shift_entries", "tip_period", "tip_employee", "labor_targets",
         "sales_recipe_links", "sales_item_recipes", "sales_reports", "menu_recipes", "stock_movements",
-        "purchase_orders", "bar_locations", "invoice_payments", "supplier_invoice_items", "supplier_invoices", "product_supplier_skus", "products", "suppliers", "app_users"
+        "purchase_orders", "managers_notes", "bar_locations", "invoice_payments", "supplier_invoice_items", "supplier_invoices", "product_supplier_skus", "products", "suppliers", "app_users"
     );
     private final WorkspaceDataSource workspace;
     private final JdbcTemplate db;
@@ -51,10 +51,11 @@ public class DemoDataController {
     private final PlannedShiftController plannedShifts;
     private final TipController tips;
     private final BusinessCalendar calendar;
+    private final com.barstock.managersnotes.ManagersNoteService managersNotes;
 
     public DemoDataController(WorkspaceDataSource workspace, JdbcTemplate db, UserRepository users, ApiController inventory,
             MenuRecipeController recipes, SalesReportController sales, GeneralLaborController labor,
-            ShiftController shifts, TipController tips, BusinessCalendar calendar, PlannedShiftController plannedShifts, com.barstock.repository.BarLocationRepository locations) {
+            ShiftController shifts, TipController tips, BusinessCalendar calendar, PlannedShiftController plannedShifts, com.barstock.repository.BarLocationRepository locations, com.barstock.managersnotes.ManagersNoteService managersNotes) {
         this.workspace = workspace;
         this.db = db;
         this.users = users;
@@ -67,6 +68,7 @@ public class DemoDataController {
         this.plannedShifts = plannedShifts;
         this.tips = tips;
         this.calendar = calendar;
+        this.managersNotes = managersNotes;
     }
 
     public record Status(boolean generated) {}
@@ -82,10 +84,15 @@ public class DemoDataController {
     public Status generate() throws Exception {
         workspace.requireDemo();
         if (status().generated()) return new Status(true);
-        locations.save(new com.barstock.model.BarLocation("Bar de prueba Centro", "1 Demo Street, Dublin"));
+        var noteLocation=locations.save(new com.barstock.model.BarLocation("Bar de prueba Centro", "1 Demo Street, Dublin"));
         locations.save(new com.barstock.model.BarLocation("Bar de prueba Norte", "2 Demo Road, Dublin"));
         var today = calendar.today();
         var monday = calendar.weekStart(today);
+        var note=new com.barstock.managersnotes.ManagersNoteService.NoteInput("3016eecd-87a2-4c80-a69e-097b317c09da","Preparación de servicio de ejemplo");
+        var sections=List.of(new com.barstock.managersnotes.ManagersNoteService.SectionInput("OPENING","Robin Demo",List.of(note)),
+            new com.barstock.managersnotes.ManagersNoteService.SectionInput("CLOSING","",List.of()),
+            new com.barstock.managersnotes.ManagersNoteService.SectionInput("KITCHEN","Sam Demo",List.of()));
+        managersNotes.save(noteLocation.getId(),today,new com.barstock.managersnotes.ManagersNoteService.SaveInput(0L,sections,List.of("OPENING_WALK")));
 
         var brewery = supplier("Cervecería de ejemplo", "pedidos.cerveza@example.invalid");
         var drinks = supplier("Distribución de ejemplo", "pedidos.bebidas@example.invalid");

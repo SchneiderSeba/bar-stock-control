@@ -38,7 +38,7 @@ END $$;
 REVOKE ALL ON FUNCTION public.barstock_support_audit() FROM PUBLIC;
 DO $$
 DECLARE tenant bigint; ns text; tbl text; c record; idx record; role_name text:=current_setting('barstock.migration_runtime_role'); owner_name text;
- tables text[]:=ARRAY['bar_locations','invoice_payments','labor_targets','menu_recipes','planned_shifts','product_supplier_skus','products','purchase_orders','sales_item_recipes','sales_recipe_links','sales_reports','shift_entries','stock_movements','supplier_invoice_items','supplier_invoices','suppliers','tip_day','tip_employee','tip_hours','tip_period'];
+ tables text[]:=ARRAY['bar_locations','invoice_payments','labor_targets','managers_notes','menu_recipes','planned_shifts','product_supplier_skus','products','purchase_orders','sales_item_recipes','sales_recipe_links','sales_reports','shift_entries','stock_movements','supplier_invoice_items','supplier_invoices','suppliers','tip_day','tip_employee','tip_hours','tip_period'];
 BEGIN
  IF current_setting('barstock.migration_approved')<>'YES_ALL_ROWS_ONE_COMPANY' THEN RAISE EXCEPTION 'Ownership not confirmed; stop and prepare mapping'; END IF;
  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname=role_name AND NOT (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb)) THEN RAISE EXCEPTION 'Create restricted runtime role first'; END IF;

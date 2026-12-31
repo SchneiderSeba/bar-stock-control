@@ -171,3 +171,33 @@ assert sum(x['active'] and x['role']=='COMPANY_ADMIN' for x in master('/admin/us
 print('Account lifecycle: self/last-admin guard, recovery, two sessions, concurrent admin, scope and audit: OK')
 
 print('Two-company HTTP isolation, master support, provisioning, suspension, demo reset: OK')
+
+# Managers Notes uses location/date scoping, revision checks, and tenant-protected persistence.
+from datetime import datetime
+from zoneinfo import ZoneInfo
+note_day=datetime.now(ZoneInfo('Europe/Dublin')).date().isoformat()
+la=ca('/locations','POST',{'name':'Notes A','address':'Synthetic A'},expect=201)['id']
+lb=cb('/locations','POST',{'name':'Notes B','address':'Synthetic B'},expect=201)['id']
+assert ca('/general/managers-notes/locations') == [{'id':la,'name':'Notes A'}]
+assert cb('/general/managers-notes/locations') == [{'id':lb,'name':'Notes B'}]
+url='/general/managers-notes/'+str(la)+'/'+note_day
+body={'revision':0,'sections':[{'key':'OPENING','responsible':'Synthetic manager','notes':[{'id':'dc7a8eda-acdb-4c1f-8ffc-69ea1242a889','text':'Scoped private fixture'}]},{'key':'CLOSING','responsible':'','notes':[]},{'key':'KITCHEN','responsible':'','notes':[]}],'completedTasks':['TILLS']}
+a_note=ca(url,'PUT',body)
+assert a_note['revision']==1 and a_note['sections'][0]['notes'][0]['author']=='Company A'
+assert ca(url,'PUT',body)['id']==a_note['id']
+cb(url,expect=404);cb(url,'PUT',body,expect=404)
+master(url,headers=hb,expect=404)
+assert master(url,headers=ha)['id']==a_note['id']
+b_url='/general/managers-notes/'+str(lb)+'/'+note_day
+assert cb(b_url)['id'] is None
+ca(url+'/finalize','POST',{'revision':1})
+assert ca(url)['state']=='FINALIZED'
+ca(url,'PUT',body,expect=409)
+# Demo generation and clearing operate on that tenant's demo schema only.
+ca('/admin/test-data','POST')
+demo_reports=[ca('/general/managers-notes/'+str(l['id'])+'/'+note_day,headers=h) for l in ca('/general/managers-notes/locations',headers=h)]
+assert any(r['id'] is not None for r in demo_reports)
+ca('/admin/test-data','DELETE')
+assert ca('/general/managers-notes/locations',headers=h)==[]
+assert ca(url)['state']=='FINALIZED'
+print('Managers Notes: tenant and location isolation, revision, finalization and demo isolation: OK')
