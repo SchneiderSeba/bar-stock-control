@@ -28,8 +28,8 @@ BEGIN
  why:=current_setting('barstock.support_reason',true);
  IF coalesce(why,'')<>'' THEN
   -- Binary attachments and immutable purchase-order document payloads are not duplicated.
-  IF TG_OP<>'INSERT' THEN old_record:=to_jsonb(OLD)-ARRAY['image_data','csv_data','pdf','csv','html','password_hash']; END IF;
-  IF TG_OP<>'DELETE' THEN new_record:=to_jsonb(NEW)-ARRAY['image_data','csv_data','pdf','csv','html','password_hash']; END IF;
+  IF TG_OP<>'INSERT' THEN old_record:=to_jsonb(OLD)-ARRAY['image_data','csv_data','pdf','csv','html','password_hash','credential_cipher']; END IF;
+  IF TG_OP<>'DELETE' THEN new_record:=to_jsonb(NEW)-ARRAY['image_data','csv_data','pdf','csv','html','password_hash','credential_cipher']; END IF;
   INSERT INTO public.company_audit(company_id,actor,action,reason,table_name,old_data,new_data)
     VALUES (nullif(current_setting('barstock.company_id',true),'')::bigint,current_setting('barstock.actor',true),TG_OP,why,TG_TABLE_SCHEMA||'.'||TG_TABLE_NAME,old_record,new_record);
  END IF;
@@ -38,7 +38,7 @@ END $$;
 REVOKE ALL ON FUNCTION public.barstock_support_audit() FROM PUBLIC;
 DO $$
 DECLARE tenant bigint; ns text; tbl text; c record; idx record; role_name text:=current_setting('barstock.migration_runtime_role'); owner_name text;
- tables text[]:=ARRAY['bar_locations','invoice_payments','labor_targets','managers_notes','menu_recipes','planned_shifts','product_supplier_skus','products','purchase_orders','sales_item_recipes','sales_recipe_links','sales_reports','shift_entries','stock_movements','supplier_invoice_items','supplier_invoices','suppliers','tip_day','tip_employee','tip_hours','tip_period'];
+ tables text[]:=ARRAY['bar_locations','manager_toast_configs','manager_toast_sales','manager_toast_receipts','manager_toast_empty_days','invoice_payments','labor_targets','managers_notes','menu_recipes','planned_shifts','product_supplier_skus','products','purchase_orders','sales_item_recipes','sales_recipe_links','sales_reports','shift_entries','stock_movements','supplier_invoice_items','supplier_invoices','suppliers','tip_day','tip_employee','tip_hours','tip_period'];
 BEGIN
  IF current_setting('barstock.migration_approved')<>'YES_ALL_ROWS_ONE_COMPANY' THEN RAISE EXCEPTION 'Ownership not confirmed; stop and prepare mapping'; END IF;
  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname=role_name AND NOT (rolsuper OR rolbypassrls OR rolcreaterole OR rolcreatedb)) THEN RAISE EXCEPTION 'Create restricted runtime role first'; END IF;
