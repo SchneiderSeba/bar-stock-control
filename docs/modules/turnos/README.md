@@ -115,3 +115,5 @@ ni se modifica el cálculo o importación de propinas.
 
 ### Aislamiento multiempresa (modo migrado)
 Las consultas y escrituras de este módulo pasan por el contexto autenticado y las políticas RLS de PostgreSQL, incluidas las relaciones y los datos de prueba. Los identificadores de otra empresa no dan acceso. Consulte [Multiempresa y migración](../multiempresa/README.md); la activación requiere ensayo y asignación explícita de los datos existentes.
+
+El calendario sigue mostrando el puesto efectivo de la ficha del empleado (el valor del catálogo V17 o, si todavía no se resolvió, su etiqueta histórica). Si no hay puesto asignado, conserva la presentación vacía anterior; no modifica ni reclasifica turnos.

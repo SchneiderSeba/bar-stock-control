@@ -31,7 +31,7 @@ class EmployeeAccountIntegrationTests {
           .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
         var e=json.readTree(mvc.perform(post("/api/general/employees").with(user("admin").roles("ADMIN")).with(csrf())
           .contentType("application/json").content("""
-          {"name":"Synthetic cook","sector":"KITCHEN","team":"KITCHEN","position":"Cook","hourlyCost":19,"active":true,"homeLocationId":%d}
+          {"name":"Synthetic cook","sector":"KITCHEN","team":"KITCHEN","position":"Commi Chef","hourlyCost":19,"active":true,"homeLocationId":%d}
           """.formatted(location.path("id").asLong())))
           .andExpect(status().isCreated()).andExpect(jsonPath("$.userId").isNumber()).andReturn().getResponse().getContentAsString());
         AppUser u=users.findById(e.path("userId").asLong()).orElseThrow();

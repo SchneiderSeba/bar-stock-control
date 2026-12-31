@@ -24,7 +24,7 @@ export function weeklyRoster(week: string, shifts: ShiftEntry[] | undefined, emp
   const makeRow = (id: number, fallback: string) => {
     const person = people.get(id)
     const row: RosterPerson = {
-      id, name: person?.name ?? fallback, position: person?.position, active: person?.active,
+      id, name: person?.name ?? fallback, position: person?.position ?? undefined, active: person?.active,
       entries: new Map(), plans: new Map(), hours: shifts === undefined ? undefined : 0,
       plannedMinutes: plans === undefined ? undefined : 0,
     }

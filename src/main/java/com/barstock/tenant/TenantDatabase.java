@@ -36,6 +36,13 @@ public final class TenantDatabase {
             """)){
             q.setString(1,schema);try(var r=q.executeQuery()){if(!r.next()||!r.getBoolean(1))throw new SQLException("FK de cuentas de empleados incompletas: "+schema);}
         }
+        try(var q=c.prepareStatement("""
+            SELECT count(*)=2 FROM pg_constraint k JOIN pg_class t ON t.oid=k.conrelid JOIN pg_namespace n ON n.oid=t.relnamespace
+            WHERE n.nspname=? AND t.relname='tip_employee' AND k.contype='c' AND k.convalidated
+               AND k.conname IN ('tip_employee_position_catalog_ck','tip_employee_position_legacy_ck')
+            """)){
+            q.setString(1,schema);try(var r=q.executeQuery()){if(!r.next()||!r.getBoolean(1))throw new SQLException("Falta migración de catálogo de puestos: "+schema);}
+        }
         var expected=new HashSet<>(BUSINESS);if(schema.equals("barstock_demo"))expected.add("app_users");
         try(var q=c.prepareStatement("""
             SELECT t.relname, t.relrowsecurity AND t.relforcerowsecurity AND NOT pg_has_role(t.relowner,'MEMBER'),

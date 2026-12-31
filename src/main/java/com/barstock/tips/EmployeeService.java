@@ -1,6 +1,7 @@
 package com.barstock.tips;
 
 import com.barstock.model.TipEmployee;
+import com.barstock.model.EmployeePosition;
 import com.barstock.tenant.EmployeeAccounts;
 import com.barstock.model.TipPeriod;
 import com.barstock.repository.TipEmployeeRepository;
@@ -12,6 +13,7 @@ import org.springframework.web.server.ResponseStatusException;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Objects;
 
 @Service
 public class EmployeeService {
@@ -39,7 +41,9 @@ public class EmployeeService {
     public TipEmployee create(String name, TipEmployee.Team team, boolean active, Profile profile) {
         accounts.lockCompany();
         if(profile!=null)accounts.validateLocation(profile.homeLocationId());
-        TipEmployee employee=apply(new TipEmployee(),name,team,active,profile);
+        TipEmployee employee=new TipEmployee();
+        if(profile!=null)applyPosition(employee,profile.position(),true);
+        apply(employee,name,team,active,profile);
         employee.setUserId(accounts.provisionPlaceholder(employee.getName()));
         return employees.save(employee);
     }
@@ -54,6 +58,7 @@ public class EmployeeService {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "No se puede cambiar el nombre o equipo de un empleado con repartos confirmados");
         }
+        if(profile!=null)applyPosition(employee,profile.position(),false);
         accounts.beforeUpdate(employee,team,profile==null?employee.getSector():profile.sector(),active);
         if(employee.getUserId()==null)employee.setUserId(accounts.provisionPlaceholder(employee.getName()));
         return apply(employee, name, team, active, profile);
@@ -66,13 +71,22 @@ public class EmployeeService {
         // The narrow tips contract edits only the shared fields; it must not clear the staff record.
         if (profile != null) {
             employee.setSector(profile.sector());
-            employee.setPosition(profile.position());
             employee.setEmail(profile.email());
             employee.setPhone(profile.phone());
             employee.setHourlyCost(profile.hourlyCost());
             employee.setHomeLocationId(profile.homeLocationId());
         }
         return employee;
+    }
+
+    private static void applyPosition(TipEmployee employee,String requested,boolean creating){
+        var canonical=EmployeePosition.fromLabel(requested);
+        if(canonical.isPresent()){employee.setPosition(canonical.get());return;}
+        // A legacy profile can be edited without losing the exact original label. It cannot be
+        // assigned elsewhere, changed to another arbitrary label, or recovered after conversion.
+        if(!creating&&(Objects.equals(employee.getPosition(),requested)||
+                employee.getPosition()==null&&(requested==null||requested.isEmpty())))return;
+        throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Selecciona un puesto válido del catálogo.");
     }
 
     private static ResponseStatusException missing() {

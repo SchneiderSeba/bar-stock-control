@@ -72,8 +72,8 @@ class TipPayoutIntegrationTests {
         JsonNode employee=postJson("/api/general/employees","{\"name\":\"Alex\",\"team\":\"FLOOR\",\"sector\":\"BAR\",\"position\":\"Bartender\",\"email\":\"alex@example.com\",\"phone\":\"123\",\"hourlyCost\":18.50,\"active\":true}");
         long id=employee.get("id").asLong();
         mvc.perform(put("/api/general/employees/"+id).with(csrf()).contentType(MediaType.APPLICATION_JSON)
-            .content("{\"name\":\"Alex\",\"team\":\"FLOOR\",\"sector\":\"MANAGERS\",\"position\":\"Lead\",\"hourlyCost\":20,\"active\":true}"))
-            .andExpect(status().isOk()).andExpect(jsonPath("$.position").value("Lead"));
+            .content("{\"name\":\"Alex\",\"team\":\"FLOOR\",\"sector\":\"MANAGERS\",\"position\":\"Bar Supervisor\",\"hourlyCost\":20,\"active\":true}"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.position").value("Bar Supervisor"));
         mvc.perform(get("/api/general/employees/"+id)).andExpect(status().isOk())
             .andExpect(jsonPath("$.sector").value("MANAGERS")).andExpect(jsonPath("$.hourlyCost").value(20));
         mvc.perform(put("/api/general/labor-targets").with(csrf()).contentType(MediaType.APPLICATION_JSON)
@@ -163,7 +163,7 @@ class TipPayoutIntegrationTests {
                 .content(json.writeValueAsString(java.util.Map.of("day", day, "cash", new java.math.BigDecimal("99.99")))))
                 .andExpect(status().isOk());
         long employee = postJson("/api/general/employees", """
-                {"name":"Till 5 hours","team":"FLOOR","sector":"BAR","phone":"0875550000","hourlyCost":18.5,"active":true}
+                {"name":"Till 5 hours","team":"FLOOR","sector":"BAR","position":"Bartender","phone":"0875550000","hourlyCost":18.5,"active":true}
                 """).get("id").asLong();
         putHours(base, day, employee, 5);
         for (int n : new int[]{6, 6, 8}) {

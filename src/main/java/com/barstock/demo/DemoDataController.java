@@ -115,8 +115,8 @@ public class DemoDataController {
         report(today.plusDays(1), "6", "3000", false);
 
         var floor = employee("Alex Demo", TipEmployee.Team.FLOOR, TipEmployee.Sector.BAR, "Bartender", "17.50");
-        var kitchen = employee("Sam Demo", TipEmployee.Team.KITCHEN, TipEmployee.Sector.KITCHEN, "Cocina", "18.25");
-        var manager = employee("Robin Demo", TipEmployee.Team.MANAGER, TipEmployee.Sector.MANAGERS, "Supervisor", "21");
+        var kitchen = employee("Sam Demo", TipEmployee.Team.KITCHEN, TipEmployee.Sector.KITCHEN, "Commi Chef", "18.25");
+        var manager = employee("Robin Demo", TipEmployee.Team.MANAGER, TipEmployee.Sector.MANAGERS, "FOH Supervisor", "21");
         labor.target(new GeneralLaborController.TargetInput(LaborTarget.PeriodType.WEEK, monday, money("54")));
         labor.target(new GeneralLaborController.TargetInput(LaborTarget.PeriodType.MONTH, today.withDayOfMonth(1), money("216")));
         var period = tips.createPeriod(new TipController.PeriodInput(monday));

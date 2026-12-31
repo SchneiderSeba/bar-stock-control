@@ -34,6 +34,9 @@ public class GeneralLaborController {
         }
     }
 
+    @GetMapping("/employees/positions")
+    public List<String> employeePositions(){return EmployeePosition.labels();}
+
     @GetMapping("/employees")
     public List<TipEmployee> employees() {
         return employees.list();
