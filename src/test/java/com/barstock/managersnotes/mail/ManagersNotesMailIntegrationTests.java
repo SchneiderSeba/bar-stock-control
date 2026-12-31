@@ -2,6 +2,12 @@ package com.barstock.managersnotes.mail;
 
 import com.barstock.managersnotes.toast.ManagersToastService;
 import com.barstock.model.PurchaseOrder.DeliveryStatus;
+import com.barstock.model.ManagersNote;
+import com.barstock.model.ManagerNoteMailDocument;
+import com.barstock.repository.ManagersNoteRepository;
+import com.barstock.repository.ManagerNoteMailDocumentRepository;
+import com.barstock.managersnotes.ManagersNoteView;
+import java.security.MessageDigest;
 import com.barstock.orders.OrderMail;
 import com.barstock.service.BusinessCalendar;
 import com.fasterxml.jackson.databind.*;
@@ -34,6 +40,8 @@ class ManagersNotesMailIntegrationTests {
     @Autowired MockMvc mvc;
     @Autowired ObjectMapper json;
     @Autowired BusinessCalendar calendar;
+    @Autowired ManagersNoteRepository reports;
+    @Autowired ManagerNoteMailDocumentRepository documents;
     @MockitoBean OrderMail mail;
     @MockitoBean ManagersToastService sales;
     private static final String A="manager.one@example.invalid",B="manager.two@example.invalid";
@@ -59,7 +67,11 @@ class ManagersNotesMailIntegrationTests {
             var section=sections.addObject().put("key",key).put("responsible","Synthetic "+key);
             section.putArray("notes").addObject().put("id",UUID.randomUUID().toString()).put("text","Check synthetic notes "+key+" <safe>");
         }
+        long managerId=json.readTree(mvc.perform(post("/api/general/employees").with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"name\":\"Synthetic Checklist Manager\",\"position\":\"FOH Supervisor\",\"sector\":\"MANAGERS\",\"team\":\"FLOOR\",\"active\":true}"))
+            .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).path("id").asLong();
         body.putArray("completedTasks").add("TILLS").add("OPENING_WALK");
+        var assignments=body.putArray("taskAssignments");assignments.addObject().put("key","TILLS").put("managerId",managerId);assignments.addObject().put("key","OPENING_WALK").put("managerId",managerId);
         return json.readTree(mvc.perform(put(base).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(body.toString()))
             .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
     }
@@ -91,13 +103,38 @@ class ManagersNotesMailIntegrationTests {
         try(var doc=Loader.loadPDF(bytes)){return new PDFTextStripper().getText(doc);}
     }
 
+    // These records reproduce the exact pre-assignment serializer shape and component ordering.
+    record OldCheck(String key,String label,String category,boolean completed,String author,String initials,Instant completedAt){}
+    record OldReport(Long id,Long locationId,String locationName,LocalDate date,long revision,String state,
+                     List<ManagersNoteView.SectionView> sections,List<OldCheck> checklist,String finalizedBy,Instant finalizedAt){}
+    record OldSnapshot(OldReport report,ManagersNoteDocuments.Sales sales){}
+    @Test void oldFinalizedReportRetainsExactFingerprintAndArchivedPdf()throws Exception{
+        long loc=location();String base=base(loc);LocalDate date=calendar.today().minusDays(1);
+        var blank=json.readTree(mvc.perform(get(base)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        var content=json.createObjectNode();content.set("sections",blank.path("sections"));content.set("checklist",blank.path("checklist"));
+        ((ObjectNode)content.path("checklist").get(8)).put("completed",true).put("author","Historical Actor").put("initials","HA").put("completedAt","2026-01-01T10:00:00Z");
+        var row=new ManagersNote(loc,"Synthetic Venue & Cafe",date,content.toString());row.edit(content.toString());row.finalizeReport("Historical Finalizer",Instant.parse("2026-01-01T11:00:00Z"));reports.saveAndFlush(row);
+        var report=json.readValue(mvc.perform(get(base)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(),ManagersNoteView.class);
+        var oldChecks=report.checklist().stream().map(c->new OldCheck(c.key(),c.label(),c.category(),c.completed(),c.author(),c.initials(),c.completedAt())).toList();
+        var oldReport=new OldReport(report.id(),report.locationId(),report.locationName(),report.date(),report.revision(),report.state(),report.sections(),oldChecks,report.finalizedBy(),report.finalizedAt());
+        var sale=new ManagersNoteDocuments.Sales("FINAL",new BigDecimal("100.01"),new BigDecimal("260.02"),new BigDecimal("110.00"),new BigDecimal("250.00"),date.minusWeeks(52),Instant.parse("2026-12-30T00:00:00Z"),1,2,0,1,0,0,false,false);
+        byte[] oldJson=json.writeValueAsBytes(new OldSnapshot(oldReport,sale));
+        var newSnapshot=new ManagersNoteDocuments.Snapshot(report,sale);
+        assertArrayEquals(oldJson,json.writeValueAsBytes(newSnapshot),"Historical JSON bytes must not change after adding optional fields");
+        String hash=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(oldJson));
+        var existing=ManagersNoteDocuments.create(newSnapshot);String text=text(existing);
+        assertTrue(text.contains("Initials: HA"));assertTrue(text.contains("Historical Actor"));assertFalse(text.contains("Recorded by:"));
+        documents.saveAndFlush(new ManagerNoteMailDocument(report.id(),loc,report.locationName(),date,report.revision(),hash,existing,Instant.now()));
+        assertEquals(hash,panel(base).path("fingerprint").asText());assertArrayEquals(existing,pdf(base,hash));
+    }
+
     @Test void finalReportOnlyExactRecipientAndSnapshotAndOncePerRecipient()throws Exception{
         String base=base(location());state.set("PROVISIONAL");var draft=draft(base);recipients(base,0,A,B);
         var before=panel(base);assertFalse(before.path("canSend").asBoolean());assertTrue(before.path("pdfAvailable").asBoolean());
         String draftText=text(pdf(base,before.path("fingerprint").asText()));
         assertTrue(draftText.contains("DRAFT"));assertTrue(draftText.contains("PROVISIONAL"));
         assertTrue(draftText.contains("Synthetic Venue & Cafe"));assertTrue(draftText.contains("Opening"));assertTrue(draftText.contains("Tills counted"));
-        assertTrue(draftText.contains("Initials:"));assertTrue(draftText.contains("100.01"));assertTrue(draftText.contains("250.00"));
+        assertTrue(draftText.contains("Initials: SCM"));assertTrue(draftText.contains("Synthetic Checklist Manager"));assertTrue(draftText.contains("Recorded by:"));assertTrue(draftText.contains("100.01"));assertTrue(draftText.contains("250.00"));
         mvc.perform(post(base+"/mail/send").with(csrf()).contentType(MediaType.APPLICATION_JSON).content(confirm(before,A).toString())).andExpect(status().isConflict());
         finalizeReport(base,draft);
         var placeholder=panel(base);assertFalse(placeholder.path("canSend").asBoolean());

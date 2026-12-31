@@ -54,3 +54,5 @@ La generación incluye un borrador ficticio de Managers Notes con nota y checkli
 Los datos de Managers Notes incluyen configuración local, documentos y entregas de correo: su limpieza elimina primero entregas, luego PDF/configuración y después los informes/locales demo (sin CASCADE ni TRUNCATE). En demo no se configura ni envía correo, tampoco se consulta Resend; sí se puede descargar el PDF de las notas ficticias.
 
 V16: cada ficha de empleado generada tiene un usuario sintético `EMPLOYEE` vinculado e inactivo en la misma base de prueba. No tiene contraseña utilizable. Las operaciones administrativas de configuración de credenciales, vinculación y rol se prohíben en demo. El borrado demo elimina fichas antes de sus cuentas y no toca las identidades o registros reales.
+
+Managers Notes: el checklist sintético inicial selecciona a Robin Demo (Management) por ID y conserva iniciales/nombre y atribución de la cuenta de prueba. No depende de una ficha ni identidad real de la empresa.

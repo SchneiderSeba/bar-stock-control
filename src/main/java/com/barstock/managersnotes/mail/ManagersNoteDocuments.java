@@ -69,7 +69,11 @@ final class ManagersNoteDocuments {
                     previous=check.category();pages.heading(title(previous)+" checklist");
                 }
                 pages.paragraph((check.completed()?"[X] ":"[ ] ")+check.label());
-                if(check.completed())pages.small("Initials: "+shown(check.initials())+"  |  "+shown(check.author())+"  |  "+time(check.completedAt()));
+                if(check.completed()){
+                    if(check.managerId()!=null)pages.small("Initials: "+shown(check.managerInitials())+"  |  Manager: "+shown(check.managerName())+
+                        "  |  Recorded by: "+shown(check.author())+"  |  "+time(check.completedAt()));
+                    else pages.small("Initials: "+shown(check.initials())+"  |  "+shown(check.author())+"  |  "+time(check.completedAt()));
+                }
             }
             if(report.finalizedAt()!=null)pages.small("Finalized: "+time(report.finalizedAt())+"  |  "+shown(report.finalizedBy()));
             if(pages.fallback)pages.small("Unsupported glyphs are printed as [U+codepoint] to preserve their identity.");

@@ -8,6 +8,7 @@ import java.util.Optional;
 import java.util.List;
 public interface TipEmployeeRepository extends JpaRepository<TipEmployee, Long> {
     List<TipEmployee> findAllByOrderByNameAsc();
+    List<TipEmployee> findAllBySectorAndActiveTrueOrderByNameAscIdAsc(TipEmployee.Sector sector);
     Optional<TipEmployee> findByUserId(Long userId);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
