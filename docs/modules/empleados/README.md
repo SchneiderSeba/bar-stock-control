@@ -57,3 +57,5 @@ flowchart LR
   Cambio --> Perfil[Mi perfil: datos limitados]
   Ficha -->|Management + permiso explícito| AdminRol[COMPANY_ADMIN]
 ```
+
+La ruta personal `/employee` también se resuelve directamente mediante `SpaController` (recargar o compartir el enlace no devuelve 404); el endpoint `/api/employee/me` sigue protegido por autenticación y rol.
