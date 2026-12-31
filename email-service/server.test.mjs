@@ -128,3 +128,45 @@ test('report transport uncertainty does not leak provider response; same idempot
  assert.deepEqual(await r.json(),{code:'provider_uncertain',attempted:true});
  assert.equal(keys.length,1);assert.equal(keys[0],'barstock-managers-report/'+managersReport.reference);
 });
+
+const reportV3={
+ state:'FINALIZED',toastState:'FINAL',updated:'31/12/2026 00:01',priorDate:'31/12/2025',
+ total:{current:'€6,265.77',prior:'€5,000.00',delta:'+€1,265.77',percent:'+25.32%',tone:'positive'},
+ food:{current:'€2,088.94',prior:'€2,200.00',delta:'-€111.06',percent:'-5.05%',tone:'negative'},
+ pending:'1',diagnostics:['Carried: 1','Missing: 0','Duplicates excluded: 2','Unknown categories: 0','Prior-date pending: 0'],
+ sections:[{title:'Opening',responsible:'Example <manager>',notes:[{text:'Fictional & <script>alert(1)</script>\nSecond line',attribution:'Initials: EM | Example & Manager | 31/12/2026 00:01'}]},
+   {title:'Closing',responsible:'Example Manager',notes:[]},{title:'Kitchen',responsible:'Example Chef',notes:[]}],
+ closing:[{label:'Safe counted',completed:true,attribution:'Initials: EM | Manager: Example Manager | Recorded by: Example Admin'},
+ {label:'Aprobation of Daily Hs',completed:false,attribution:''}],finalized:'31/12/2026 00:01 | Example Admin'
+};
+test('v3 report uses structured escaped dashboard HTML, same PDF and receipt identity, plus text fallback',async t=>{
+ let captured;
+ const call=await run(t,{reportEnabled:true,sendFetch:async(url,options)=>{
+   captured={url,options,body:JSON.parse(options.body)};return new Response(JSON.stringify({id:receiptId}),{status:200})}});
+ assert.equal((await (await call('/report-status')).json()).reportTemplate,3);
+ const r=await call('/send-managers-report-v3',{...managersReport,report:reportV3,html:'<script>ignored</script>',subject:'injected'});
+ assert.equal(r.status,200);assert.equal(captured.options.headers['Idempotency-Key'],'barstock-managers-report/'+managersReport.reference);
+ assert.equal(captured.body.subject,'Example & <Cafe> — Managers Notes | 30/12/2026 [Report #'+managersReport.reference+']');
+ for(const part of ['TOTAL SALES','FOOD SALES','CHECKS PENDING','Closing Check List','Aprobation of Daily Hs','COMPLETE','PENDING','50%','+€1,265.77','-€111.06','+25.32%','-5.05%','Example &lt;manager&gt;','&lt;script&gt;alert(1)&lt;/script&gt;','<br>Second line','Recorded by: Example Admin'])
+   assert.ok(captured.body.html.includes(part),part);
+ assert.doesNotMatch(captured.body.html,/<script>|ignored|Daily Manager Tasks|src=|href=/);
+ assert.match(captured.body.text,/TOTAL SALES: €6,265\.77/);assert.match(captured.body.text,/Aprobation of Daily Hs — PENDING/);
+ assert.deepEqual(captured.body.attachments,[{filename:'Managers-Notes-2026-12-30.pdf',content:managersReport.pdf}]);
+ if(process.env.MANAGERS_EMAIL_SAMPLE){
+   const {writeFileSync}=await import('node:fs');writeFileSync(process.env.MANAGERS_EMAIL_SAMPLE,captured.body.html);
+ }
+ // Updated service still produces the exact old plain body for an archived v1/v2 report.
+ await call('/send-managers-report',{...managersReport,report:reportV3});
+ assert.equal(captured.body.text,'Managers Notes | 30/12/2026\nPlease find attached the finalized Managers Notes report for this business day.\nKind regards,\nBarStock');
+ assert.doesNotMatch(captured.body.html,/TOTAL SALES|Closing Check List/);
+});
+test('v3 rejects missing/invalid data before the provider, never silently downgrades',async t=>{
+ let sent=0;const call=await run(t,{reportEnabled:true,sendFetch:async()=>{sent++}});
+ for(const report of [null,{...reportV3,state:'DRAFT'},{...reportV3,toastState:'PROVISIONAL'},
+   {...reportV3,total:{...reportV3.total,tone:'<script>'}},{...reportV3,sections:[]},
+   {...reportV3,sections:[{title:'Opening',responsible:'A',notes:[{text:'X'.repeat(1001),attribution:'Y'}]},...reportV3.sections.slice(1)]}]) {
+   const r=await call('/send-managers-report-v3',{...managersReport,report});
+   assert.equal(r.status,400);assert.equal((await r.json()).attempted,false);
+ }
+ assert.equal(sent,0);
+});

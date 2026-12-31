@@ -47,12 +47,18 @@ public class OrderMail {
         return reportEnabled ? lookupDisabledReason() : "Envío de Managers Notes deshabilitado. Solicita configuración al administrador.";
     }
     public String reportAvailabilityReason(){return availability(reportDisabledReason(),"/report-status");}
-    private String availability(String disabled,String path){
+    public String reportAvailabilityReasonV3(){return availability(reportDisabledReason(),"/report-status",true);}
+    private String availability(String disabled,String path){return availability(disabled,path,false);}
+    private String availability(String disabled,String path,boolean modern){
         if(disabled!=null)return disabled;
         try{
             var response=client.send(request(path,Duration.ofMillis(1600)).GET().build(),HttpResponse.BodyHandlers.ofString());
             var body=json.readTree(response.body());
-            if(response.statusCode()==200&&"ready".equals(body.path("code").asText())){observed("up");return null;}
+            if(response.statusCode()==200&&"ready".equals(body.path("code").asText())){
+                observed("up");
+                if(modern&&body.path("reportTemplate").asInt()!=3)return "El servicio de correo necesita actualizarse al formato Managers Notes v3.";
+                return null;
+            }
             observed("down");
             if(response.statusCode()==503&&"not_configured".equals(body.path("code").asText()))
                 return "Servicio de correo activo; Resend aún no está configurado.";
@@ -87,7 +93,12 @@ public class OrderMail {
         return sendPayload("/send-managers-report",Map.of("reference",reference,"recipient",recipient,"location",location,
             "date",date.toString(),"pdf",Base64.getEncoder().encodeToString(pdf)));
     }
-    private String sendPayload(String path,Map<String,String> payload)throws SendFailure {
+    public String sendManagersReportV3(String reference,String recipient,String location,java.time.LocalDate date,byte[] pdf,Object presentation) throws SendFailure {
+        if(reportDisabledReason()!=null)throw new SendFailure("not_configured",true);
+        return sendPayload("/send-managers-report-v3",Map.of("reference",reference,"recipient",recipient,"location",location,
+            "date",date.toString(),"pdf",Base64.getEncoder().encodeToString(pdf),"report",presentation));
+    }
+    private String sendPayload(String path,Map<String,?> payload)throws SendFailure {
         try {
             var response=client.send(request(path,Duration.ofSeconds(12))
                 .header("Content-Type","application/json").POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(payload))).build(),
@@ -99,6 +110,10 @@ public class OrderMail {
                 Set.of("not_configured","busy","invalid_request","unauthorized").contains(code)&&
                 Set.of(400,401,413,415,503).contains(response.statusCode()))
                 throw new SendFailure(code,true);
+            // An older service explicitly rejected the new versioned route before contacting Resend.
+            if(path.equals("/send-managers-report-v3")&&response.statusCode()==404&&"not_found".equals(code)&&
+                body.has("attempted")&&body.path("attempted").isBoolean()&&!body.path("attempted").asBoolean())
+                throw new SendFailure("not_configured",true);
             if(response.statusCode()==502&&Set.of("provider_rejected","provider_uncertain").contains(code))
                 throw new SendFailure(code,false);
             throw new SendFailure("transport_uncertain",false);
