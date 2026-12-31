@@ -1,0 +1,24 @@
+.roster-sheet-export { display:flex; flex-wrap:wrap; gap:6px 12px; align-items:center; margin:9px 0; }
+.roster-sheet-export-actions { display:flex; flex-wrap:wrap; gap:8px; }
+.roster-sheet-export > small { color:var(--muted); font-size:.72rem; }
+.roster-print-document { display:none; }
+@page rosterLandscape { size:A3 landscape; margin:10mm; }
+@media print {
+  html:has(.roster-print-document),body:has(.roster-print-document) { background:#fff!important; color:#152117!important; height:auto!important; min-height:0!important; overflow:visible!important; }
+  body:has(.roster-print-document) > :not(.roster-print-document) { display:none!important; }
+  .roster-print-document { display:block!important; page:rosterLandscape; font-family:Arial,sans-serif; font-size:9pt; width:100%; color:#152117; background:#fff; print-color-adjust:exact; -webkit-print-color-adjust:exact; }
+  .roster-print-page { break-after:page; break-inside:avoid; }
+  .roster-print-page:last-child { break-after:auto; }
+  .roster-print-page header { margin:0 0 3mm; }
+  .roster-print-page h1 { font-size:17pt; margin:0 0 2mm; color:#152117; }
+  .roster-print-page p { margin:1mm 0; font-size:9pt; color:#152117; overflow-wrap:anywhere; }
+  .roster-print-page table { table-layout:fixed; width:100%; border-collapse:collapse; border:0; color:#152117; background:#fff; font-size:8pt; }
+  .roster-print-page col.roster-print-name { width:52mm; }
+  .roster-print-page :is(th,td) { position:static!important; text-align:center; border:0.25mm solid #c5d1c2; padding:1mm; color:#152117!important; background:#fff; white-space:normal; overflow-wrap:anywhere; font-size:8pt; line-height:1.15; box-shadow:none; }
+  .roster-print-page thead th,.roster-print-page tbody th { background:#f0f5ef; font-weight:600; }
+  .roster-print-page tbody th { text-align:left; }
+  .roster-print-page tbody tr { break-inside:avoid; }
+  .roster-print-page thead { display:table-header-group; }
+  .roster-print-page .roster-print-filled { background:#d9ebcb; white-space:nowrap; padding:.6mm .2mm; }
+  .roster-print-page footer { display:flex; justify-content:space-between; margin-top:3mm; font-size:8pt; color:#152117; }
+}

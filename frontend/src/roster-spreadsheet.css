@@ -37,3 +37,24 @@
 .roster-sheet-hint { color:var(--muted); font-size:.65rem; }
 .roster-sheet-error { color:var(--danger); font-size:.68rem; }
 @media(max-width:600px){.roster-sheet-table col.roster-sheet-person {width:125px}.roster-view-switch {width:100%;justify-content:center}.roster-view-switch button{flex:1}}
+
+/* Directional focus guides: leave cells right/below unchanged and preserve the saved interval tint. */
+.roster-sheet-table :is(td.roster-guide-row,td.roster-guide-column) {
+  background:color-mix(in srgb,var(--accent) 11%,var(--surface)); box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--accent) 45%,var(--border));
+}
+.roster-sheet-table .roster-sheet-confirmed:is(.roster-guide-row,.roster-guide-column) {
+  background:color-mix(in srgb,var(--accent) 24%,var(--surface));
+}
+.roster-sheet-table :is(th.roster-guide-header,th.roster-sheet-name.roster-guide-header) {
+  background:color-mix(in srgb,var(--accent) 22%,var(--raised)); color:var(--text); box-shadow:inset 0 0 0 1px var(--accent);
+}
+.roster-sheet-table td.roster-guide-selected {
+  background:color-mix(in srgb,var(--accent) 20%,var(--surface)); box-shadow:inset 0 0 0 2px var(--accent),inset 0 0 10px var(--accent-tint);
+}
+.roster-sheet-table td.roster-sheet-confirmed.roster-guide-selected { background:color-mix(in srgb,var(--accent) 32%,var(--surface)); }
+.roster-sheet-table .roster-guide-total-start { background:linear-gradient(to right,color-mix(in srgb,var(--accent) 11%,var(--raised)) 50%,var(--raised) 50%); }
+.roster-sheet-table .roster-guide-total-end { background:linear-gradient(to right,var(--raised) 50%,color-mix(in srgb,var(--accent) 11%,var(--raised)) 50%); }
+@media(forced-colors:active) {
+  .roster-sheet-table :is(.roster-guide-row,.roster-guide-column,.roster-guide-header) {outline:1px solid Highlight;outline-offset:-1px;}
+  .roster-sheet-table .roster-guide-selected {outline:2px solid Highlight;outline-offset:-2px;}
+}
