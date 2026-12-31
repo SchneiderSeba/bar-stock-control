@@ -28,7 +28,7 @@ def company(name,email):
     c=client();login(c,email,'AdminTemp12345');password(c,'AdminTemp12345','AdminFinal12345');return c
 ca=company('Workforce Fixture A','workforce-a@example.invalid');cb=company('Workforce Fixture B','workforce-b@example.invalid')
 la=ca('/locations','POST',{'name':'Fixture site A','address':'Synthetic address'},201);lb=cb('/locations','POST',{'name':'Fixture site B','address':'Synthetic address'},201)
-def create(c,sector,team,loc,name='Synthetic worker',expect=201):return c('/general/employees','POST',{'name':name,'sector':sector,'team':team,'position':'Fixture','active':True,'homeLocationId':loc},expect)
+def create(c,sector,team,loc,name='Synthetic worker',expect=201):return c('/general/employees','POST',{'name':name,'sector':sector,'team':team,'position':'Commi Chef','active':True,'homeLocationId':loc},expect)
 create(ca,'KITCHEN','KITCHEN',lb['id'],expect=400)
 e=create(ca,'KITCHEN','KITCHEN',la['id']);m=create(ca,'MANAGERS','MANAGER',la['id'],'Synthetic manager');other=create(cb,'FLOOR','FLOOR',lb['id'])
 assert e['userId']!=m['userId']
@@ -50,7 +50,7 @@ ca(path(m)+'/setup','PUT',{'accountId':manager['id'],'username':'fixture-manager
 mgr=client();login(mgr,'fixture-manager','ManagerTemp12345');password(mgr,'ManagerTemp12345','ManagerFinal12345');assert mgr('/auth/me')['role']=='COMPANY_ADMIN';mgr('/suppliers')
 ca(path(m)+'/role','PUT',{'accountId':manager['id'],'role':'EMPLOYEE','reason':reason});mgr('/auth/me',expect=401)
 # Deactivating the profile revokes a live employee session; reactivating profile never reactivates identity.
-body={'name':'Synthetic worker','sector':'KITCHEN','team':'KITCHEN','position':'Fixture','active':False,'homeLocationId':la['id']}
+body={'name':'Synthetic worker','sector':'KITCHEN','team':'KITCHEN','position':'Commi Chef','active':False,'homeLocationId':la['id']}
 ca('/general/employees/'+str(e['id']),'PUT',body);emp('/auth/me',expect=401);login(client(),'fixture-cook','EmployeeFinal12345',401)
 body['active']=True;ca('/general/employees/'+str(e['id']),'PUT',body);assert not ca(path(e))['active']
 ca('/admin/users/'+str(account['id'])+'/active','PUT',{'active':True,'reason':reason});login(client(),'fixture-cook','EmployeeFinal12345')

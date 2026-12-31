@@ -1,2 +1,3 @@
 
 - V16 employee accounts: after V15, apply `multi-tenant/employee-accounts.sql` as owner on the restored rehearsal, then the live database with explicit approval. It adds scoped one-to-one links and disabled placeholders, a scoped home location and `EMPLOYEE` role. See [supervised import](EMPLOYEE-IMPORT.md). Never use a real roster or passwords in committed fixtures.
+- V17 catálogo de puestos: después de V16, ejecutar `multi-tenant/employee-positions.sql` antes del backend actualizado. Server→Waiter y Head Chef/Sous Chef→Sub Chef; los demás títulos desconocidos se conservan en `legacy_position`. No altera roles, turnos, propinas ni políticas de aislamiento.

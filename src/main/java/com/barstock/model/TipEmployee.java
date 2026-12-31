@@ -10,6 +10,8 @@ public class TipEmployee {
     @Enumerated(EnumType.STRING) @Column(nullable = false) private Team team;
     @Column(nullable = false) private boolean active = true;
     @Column(length=120) private String position;
+    // Historical labels outside the catalog are retained separately; new edits cannot manufacture them.
+    @Column(name="legacy_position",length=120) private String legacyPosition;
     @Enumerated(EnumType.STRING) private Sector sector;
     @Column(length=180) private String email;
     @Column(length=60) private String phone;
@@ -27,7 +29,9 @@ public class TipEmployee {
     public void setTeam(Team value) { team = value; }
     public boolean isActive() { return active; }
     public void setActive(boolean value) { active = value; }
-    public String getPosition(){return position;} public void setPosition(String value){position=value;}
+    public String getPosition(){return position==null?legacyPosition:position;}
+    public boolean isLegacyPosition(){return position==null&&legacyPosition!=null;}
+    public void setPosition(EmployeePosition value){position=value.label();legacyPosition=null;}
     public Sector getSector(){return sector;} public void setSector(Sector value){sector=value;}
     public String getEmail(){return email;} public void setEmail(String value){email=value;}
     public String getPhone(){return phone;} public void setPhone(String value){phone=value;}
