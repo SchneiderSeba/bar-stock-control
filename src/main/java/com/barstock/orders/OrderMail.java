@@ -14,6 +14,7 @@ import java.util.*;
 public class OrderMail {
     private final String baseUrl, token, defaultReplyTo;
     private final boolean enabled;
+    @Value("${BARSTOCK_MANAGERS_MAIL_ENABLED:false}") private boolean reportEnabled;
     private final ObjectMapper json;
     private final HttpClient client;
     @org.springframework.beans.factory.annotation.Autowired(required=false) private com.barstock.telemetry.MyAdminTelemetry telemetry;
@@ -40,10 +41,16 @@ public class OrderMail {
         } catch(Exception ex){return "Configuración del servicio de correo incompleta.";}
         return null;
     }
-    public String availabilityReason(){
-        String disabled=disabledReason();if(disabled!=null)return disabled;
+    public String availabilityReason(){return availability(disabledReason(),"/status");}
+    /** Managers Notes never inherits the purchase order enable flag. */
+    public String reportDisabledReason(){
+        return reportEnabled ? lookupDisabledReason() : "Envío de Managers Notes deshabilitado. Solicita configuración al administrador.";
+    }
+    public String reportAvailabilityReason(){return availability(reportDisabledReason(),"/report-status");}
+    private String availability(String disabled,String path){
+        if(disabled!=null)return disabled;
         try{
-            var response=client.send(request("/status",Duration.ofMillis(1600)).GET().build(),HttpResponse.BodyHandlers.ofString());
+            var response=client.send(request(path,Duration.ofMillis(1600)).GET().build(),HttpResponse.BodyHandlers.ofString());
             var body=json.readTree(response.body());
             if(response.statusCode()==200&&"ready".equals(body.path("code").asText())){observed("up");return null;}
             observed("down");
@@ -51,7 +58,7 @@ public class OrderMail {
                 return "Servicio de correo activo; Resend aún no está configurado.";
             return "Servicio de correo no disponible. Revisa su configuración.";
         }catch(InterruptedException ex){Thread.currentThread().interrupt();return "Consulta de correo interrumpida.";}
-        catch(Exception ex){observed("down");return "Servicio de correo no disponible. Puedes guardar pedidos y descargarlos.";}
+        catch(Exception ex){observed("down");return path.equals("/status")?"Servicio de correo no disponible. Puedes guardar pedidos y descargarlos.":"Servicio de correo no disponible. Puedes guardar el informe y descargar el PDF.";}
     }
     public static boolean validEmail(String value){
         if(value==null||value.isBlank()||value.length()>180||value.contains("\r")||value.contains("\n"))return false;
@@ -60,7 +67,7 @@ public class OrderMail {
     }
     public static class SendFailure extends Exception {
         private final String code;private final boolean notAttempted;
-        SendFailure(String code,boolean notAttempted){super(code);this.code=code;this.notAttempted=notAttempted;}
+        public SendFailure(String code,boolean notAttempted){super(code);this.code=code;this.notAttempted=notAttempted;}
         public String code(){return code;}public boolean notAttempted(){return notAttempted;}
     }
     private HttpRequest.Builder request(String path,Duration timeout) {
@@ -73,8 +80,16 @@ public class OrderMail {
         var payload=Map.of("number",snapshot.number(),"recipient",snapshot.recipient(),"replyTo",snapshot.replyTo(),
             "subject",subject(snapshot),
             "html",html,"csv",Base64.getEncoder().encodeToString(csv),"pdf",Base64.getEncoder().encodeToString(pdf));
+        return sendPayload("/send",payload);
+    }
+    public String sendManagersReport(String reference,String recipient,String location,java.time.LocalDate date,byte[] pdf) throws SendFailure {
+        if(reportDisabledReason()!=null)throw new SendFailure("not_configured",true);
+        return sendPayload("/send-managers-report",Map.of("reference",reference,"recipient",recipient,"location",location,
+            "date",date.toString(),"pdf",Base64.getEncoder().encodeToString(pdf)));
+    }
+    private String sendPayload(String path,Map<String,String> payload)throws SendFailure {
         try {
-            var response=client.send(request("/send",Duration.ofSeconds(12))
+            var response=client.send(request(path,Duration.ofSeconds(12))
                 .header("Content-Type","application/json").POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(payload))).build(),
                 HttpResponse.BodyHandlers.ofString());
             var body=json.readTree(response.body());String code=body.path("code").asText();
@@ -93,15 +108,21 @@ public class OrderMail {
     }
     public static class LookupFailure extends Exception {
         private final String code;
-        LookupFailure(String code){super(code);this.code=code;}
+        public LookupFailure(String code){super(code);this.code=code;}
         public String code(){return code;}
     }
     // Only the private service can query Resend. The provider payload is never passed through.
     public DeliveryStatus lookup(String receipt,PurchaseOrders.Snapshot snapshot)throws LookupFailure {
+        return lookupReceipt(receipt,snapshot.recipient(),subject(snapshot));
+    }
+    public DeliveryStatus lookupManagersReport(String receipt,String recipient,String subject)throws LookupFailure {
+        return lookupReceipt(receipt,recipient,subject);
+    }
+    private DeliveryStatus lookupReceipt(String receipt,String recipient,String subject)throws LookupFailure {
         if(lookupDisabledReason()!=null)throw new LookupFailure("not_configured");
         if(!validReceipt(receipt))throw new LookupFailure("invalid_receipt");
         try{
-            var body=Map.of("messageId",receipt,"recipient",snapshot.recipient(),"subject",subject(snapshot));
+            var body=Map.of("messageId",receipt,"recipient",recipient,"subject",subject);
             var response=client.send(request("/delivery-status",Duration.ofSeconds(10))
                 .header("Content-Type","application/json").POST(HttpRequest.BodyPublishers.ofString(json.writeValueAsString(body))).build(),HttpResponse.BodyHandlers.ofString());
             var result=json.readTree(response.body());String code=result.path("code").asText();

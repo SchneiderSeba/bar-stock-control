@@ -1,0 +1,177 @@
+package com.barstock.managersnotes.mail;
+
+import com.barstock.managersnotes.toast.ManagersToastService;
+import com.barstock.model.PurchaseOrder.DeliveryStatus;
+import com.barstock.orders.OrderMail;
+import com.barstock.service.BusinessCalendar;
+import com.fasterxml.jackson.databind.*;
+import com.fasterxml.jackson.databind.node.ObjectNode;
+import org.apache.pdfbox.Loader;
+import org.apache.pdfbox.text.PDFTextStripper;
+import org.junit.jupiter.api.*;
+import org.mockito.ArgumentCaptor;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.security.test.context.support.WithMockUser;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.http.MediaType;
+import java.math.BigDecimal;
+import java.time.*;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicReference;
+import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.*;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.*;
+
+@SpringBootTest @AutoConfigureMockMvc @WithMockUser(username="managers-test@example.invalid",roles="ADMIN")
+class ManagersNotesMailIntegrationTests {
+    @Autowired MockMvc mvc;
+    @Autowired ObjectMapper json;
+    @Autowired BusinessCalendar calendar;
+    @MockitoBean OrderMail mail;
+    @MockitoBean ManagersToastService sales;
+    private static final String A="manager.one@example.invalid",B="manager.two@example.invalid";
+    private final AtomicReference<String> state=new AtomicReference<>("FINAL");
+    @BeforeEach void setupSales(){
+        state.set("FINAL");
+        when(sales.get(anyLong(),any(LocalDate.class))).thenAnswer(call->{
+            LocalDate day=call.getArgument(1);
+            return new ManagersToastService.SalesView(state.get(),new BigDecimal("100.01"),new BigDecimal("260.02"),
+                new BigDecimal("110.00"),new BigDecimal("250.00"),day.minusWeeks(52),Instant.parse("2026-12-30T00:00:00Z"),
+                1,2,"",day,0,1,0,0,true,true,true,false,false,false);
+        });
+    }
+    private long location()throws Exception{
+        return json.readTree(mvc.perform(post("/api/locations").with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"name\":\"Synthetic Venue & Cafe\",\"address\":\"Test Street 1\"}"))
+            .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).path("id").asLong();
+    }
+    private String base(long id){return "/api/general/managers-notes/"+id+"/"+calendar.today().minusDays(1);}
+    private JsonNode draft(String base)throws Exception{
+        var body=json.createObjectNode().put("revision",0);var sections=body.putArray("sections");
+        for(String key:List.of("OPENING","CLOSING","KITCHEN")){
+            var section=sections.addObject().put("key",key).put("responsible","Synthetic "+key);
+            section.putArray("notes").addObject().put("id",UUID.randomUUID().toString()).put("text","Check synthetic notes "+key+" <safe>");
+        }
+        body.putArray("completedTasks").add("TILLS").add("OPENING_WALK");
+        return json.readTree(mvc.perform(put(base).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(body.toString()))
+            .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+    }
+    private void finalizeReport(String base,JsonNode draft)throws Exception{
+        mvc.perform(post(base+"/finalize").with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"revision\":"+draft.path("revision").asLong()+"}")).andExpect(status().isOk());
+    }
+    private JsonNode panel(String base)throws Exception{
+        return json.readTree(mvc.perform(get(base+"/mail")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+    }
+    private void recipients(String base,long revision,String... list)throws Exception{
+        var data=json.createObjectNode().put("revision",revision);var arr=data.putArray("recipients");for(String x:list)arr.add(x);
+        mvc.perform(put(base+"/mail/recipients").with(csrf()).contentType(MediaType.APPLICATION_JSON).content(data.toString())).andExpect(status().isOk());
+    }
+    private ObjectNode confirm(JsonNode panel,String recipient){
+        return json.createObjectNode().put("confirmed",true).put("reportId",panel.path("reportId").asLong())
+            .put("reportRevision",panel.path("reportRevision").asLong()).put("configRevision",panel.path("configRevision").asLong())
+            .put("fingerprint",panel.path("fingerprint").asText()).put("recipient",recipient);
+    }
+    private JsonNode send(String base,ObjectNode body)throws Exception{
+        return json.readTree(mvc.perform(post(base+"/mail/send").with(csrf()).contentType(MediaType.APPLICATION_JSON).content(body.toString()))
+            .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+    }
+    private byte[] pdf(String base,String hash)throws Exception{
+        return mvc.perform(get(base+"/mail/pdf").param("fingerprint",hash)).andExpect(status().isOk())
+            .andExpect(content().contentType(MediaType.APPLICATION_PDF)).andReturn().getResponse().getContentAsByteArray();
+    }
+    private static String text(byte[] bytes)throws Exception{
+        try(var doc=Loader.loadPDF(bytes)){return new PDFTextStripper().getText(doc);}
+    }
+
+    @Test void finalReportOnlyExactRecipientAndSnapshotAndOncePerRecipient()throws Exception{
+        String base=base(location());state.set("PROVISIONAL");var draft=draft(base);recipients(base,0,A,B);
+        var before=panel(base);assertFalse(before.path("canSend").asBoolean());assertTrue(before.path("pdfAvailable").asBoolean());
+        String draftText=text(pdf(base,before.path("fingerprint").asText()));
+        assertTrue(draftText.contains("DRAFT"));assertTrue(draftText.contains("PROVISIONAL"));
+        assertTrue(draftText.contains("Synthetic Venue & Cafe"));assertTrue(draftText.contains("Opening"));assertTrue(draftText.contains("Tills counted"));
+        assertTrue(draftText.contains("Initials:"));assertTrue(draftText.contains("100.01"));assertTrue(draftText.contains("250.00"));
+        mvc.perform(post(base+"/mail/send").with(csrf()).contentType(MediaType.APPLICATION_JSON).content(confirm(before,A).toString())).andExpect(status().isConflict());
+        finalizeReport(base,draft);
+        var placeholder=panel(base);assertFalse(placeholder.path("canSend").asBoolean());
+        state.set("FINAL");var active=panel(base);assertTrue(active.path("canSend").asBoolean());
+        mvc.perform(get(base+"/mail/pdf").param("fingerprint",placeholder.path("fingerprint").asText())).andExpect(status().isConflict());
+        String preview=text(pdf(base,active.path("fingerprint").asText()));assertTrue(preview.contains("FINALIZED"));assertTrue(preview.contains("FINAL"));
+        mvc.perform(post(base+"/mail/send").with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content(confirm(active,"other@example.invalid").toString())).andExpect(status().isConflict());
+        mvc.perform(post(base+"/mail/send").with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content(confirm(active,A).put("confirmed",false).toString())).andExpect(status().isBadRequest());
+        verify(mail,never()).sendManagersReport(anyString(),anyString(),anyString(),any(),any());
+        String firstReceipt=UUID.randomUUID().toString(),secondReceipt=UUID.randomUUID().toString();
+        when(mail.sendManagersReport(anyString(),anyString(),anyString(),any(),any())).thenReturn(firstReceipt,secondReceipt);
+        var first=send(base,confirm(active,A));assertEquals("SENT",first.path("status").asText());
+        assertEquals(first.path("id"),send(base,confirm(active,A)).path("id"));
+        var second=send(base,confirm(active,B));assertEquals("SENT",second.path("status").asText());assertNotEquals(first.path("id"),second.path("id"));
+        var captured=ArgumentCaptor.forClass(byte[].class);
+        verify(mail,times(2)).sendManagersReport(anyString(),anyString(),eq("Synthetic Venue & Cafe"),any(),captured.capture());
+        byte[] delivered=captured.getAllValues().get(0);
+        assertArrayEquals(delivered,captured.getAllValues().get(1));assertArrayEquals(delivered,pdf(base,active.path("fingerprint").asText()));
+        assertEquals(preview,text(delivered));
+        var after=panel(base);assertEquals(2,after.path("deliveries").size());assertEquals(firstReceipt,after.path("deliveries").get(0).path("providerMessageId").asText());
+        when(mail.lookupManagersReport(eq(firstReceipt),eq(A),eq(first.path("subject").asText()))).thenReturn(DeliveryStatus.DELIVERED);
+        String deliveryPath=base+"/mail/deliveries/"+first.path("id").asText()+"/status";
+        mvc.perform(post(deliveryPath).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isOk()).andExpect(jsonPath("$.deliveryStatus").value("DELIVERED"));
+        mvc.perform(post(deliveryPath).with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isTooManyRequests());
+        String otherBase=base(location());
+        mvc.perform(post(otherBase+"/mail/deliveries/"+first.path("id").asText()+"/status").with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isNotFound());
+        verify(mail,times(1)).lookupManagersReport(anyString(),anyString(),anyString());
+    }
+
+    @Test void staleSettingsOrdinaryUserAndDemoCannotSend()throws Exception{
+        String base=base(location());finalizeReport(base,draft(base));recipients(base,0,A);var original=panel(base);
+        recipients(base,1,B);
+        mvc.perform(post(base+"/mail/send").with(csrf()).contentType(MediaType.APPLICATION_JSON).content(confirm(original,A).toString())).andExpect(status().isConflict());
+        mvc.perform(get(base+"/mail").with(user("ordinary").roles("USER"))).andExpect(status().isOk())
+            .andExpect(jsonPath("$.canManage").value(false)).andExpect(jsonPath("$.recipients.length()").value(0));
+        mvc.perform(put(base+"/mail/recipients").with(user("ordinary").roles("USER")).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content("{\"revision\":2,\"recipients\":[\"other@example.invalid\"]}")).andExpect(status().isForbidden());
+        mvc.perform(post(base+"/mail/send").with(user("ordinary").roles("USER")).with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content(confirm(panel(base),B).toString())).andExpect(status().isForbidden());
+        mvc.perform(post(base+"/mail/send").header("X-BarStock-Workspace","demo").with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content(confirm(panel(base),B).toString())).andExpect(status().isForbidden());
+        verify(mail,never()).sendManagersReport(anyString(),anyString(),anyString(),any(),any());
+    }
+
+    @Test void onlyKnownPreProviderFailureCanRetryAndUncertainClaimNeverResends()throws Exception{
+        String base=base(location());finalizeReport(base,draft(base));recipients(base,0,A,B);var panel=panel(base);
+        String receipt=UUID.randomUUID().toString();
+        when(mail.sendManagersReport(anyString(),eq(A),anyString(),any(),any()))
+            .thenThrow(new OrderMail.SendFailure("busy",true)).thenReturn(receipt);
+        when(mail.sendManagersReport(anyString(),eq(B),anyString(),any(),any()))
+            .thenThrow(new OrderMail.SendFailure("provider_uncertain",false));
+        var failed=send(base,confirm(panel,A));assertEquals("READY",failed.path("status").asText());
+        var retried=send(base,confirm(panel,A));assertEquals("SENT",retried.path("status").asText());assertEquals(failed.path("id"),retried.path("id"));
+        var uncertain=send(base,confirm(panel,B));assertEquals("UNCERTAIN",uncertain.path("status").asText());
+        assertEquals(uncertain.path("id"),send(base,confirm(panel,B)).path("id"));
+        verify(mail,times(2)).sendManagersReport(eq(retried.path("id").asText()),eq(A),anyString(),any(),any());
+        verify(mail,times(1)).sendManagersReport(eq(uncertain.path("id").asText()),eq(B),anyString(),any(),any());
+    }
+
+    @Test void parallelRequestObservesCommittedClaimAndNeverCallsProviderAgain()throws Exception{
+        String base=base(location());finalizeReport(base,draft(base));recipients(base,0,A);var body=confirm(panel(base),A);
+        CountDownLatch entered=new CountDownLatch(1),release=new CountDownLatch(1);
+        when(mail.sendManagersReport(anyString(),eq(A),anyString(),any(),any())).thenAnswer(call->{
+            entered.countDown();assertTrue(release.await(10,TimeUnit.SECONDS));return UUID.randomUUID().toString();
+        });
+        var executor=Executors.newSingleThreadExecutor();
+        try{
+            var first=executor.submit(()->json.readTree(mvc.perform(post(base+"/mail/send").with(user("managers-test@example.invalid").roles("ADMIN"))
+                .with(csrf()).contentType(MediaType.APPLICATION_JSON).content(body.toString())).andExpect(status().isOk()).andReturn().getResponse().getContentAsString()));
+            assertTrue(entered.await(10,TimeUnit.SECONDS));var duplicate=send(base,body);assertEquals("SENDING",duplicate.path("status").asText());
+            release.countDown();assertEquals("SENT",first.get(10,TimeUnit.SECONDS).path("status").asText());
+            verify(mail,times(1)).sendManagersReport(eq(duplicate.path("id").asText()),eq(A),anyString(),any(),any());
+        }finally{release.countDown();executor.shutdownNow();}
+    }
+}

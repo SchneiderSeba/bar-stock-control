@@ -36,3 +36,11 @@ en memoria desde el inicio del proceso, nunca reset al consultar; ventana
 de latencia configurable en `MYADMIN_TELEMETRY_LATENCY_WINDOW_SECONDS`.
 Ver [contrato y variables](../docs/modules/plataforma/README.md).
 Pruebas: `npm test` con receptor local y proveedores sintéticos.
+
+## Managers Notes (opcional, separado de pedidos)
+
+El backend genera y conserva el PDF final por local/jornada. Además de `MAIL_SEND_ENABLED=true` (interruptor global), el servicio exige `MAIL_MANAGERS_REPORT_ENABLED=true` para aceptar `GET /report-status` y `POST /send-managers-report`. El valor predeterminado es false; activar pedidos no activa reportes.
+
+La ruta acepta únicamente la referencia UUID de entrega, un destinatario registrado por el backend, el nombre del local, la fecha ISO real y un único PDF válido y acotado. El servicio genera remitente, asunto con UUID, texto inglés, HTML escapado y nombre del adjunto; no utiliza opciones arbitrarias del cliente. Usa `Idempotency-Key: barstock-managers-report/<uuid>`, el mismo límite de concurrencia y timeout que pedidos, y devuelve exclusivamente resultado normalizado y UUID de Resend (sin contenido privado). El backend dispone de interruptor separado `BARSTOCK_MANAGERS_MAIL_ENABLED` y registra el claim antes de contactar este endpoint. Ante una confirmación ambigua no reintenta. `POST /delivery-status` permite consultar una entrega conocida con destinatario/asunto exactos, nunca reenviar.
+
+Los estados y métricas siguen distinguiendo aceptación del proveedor y entrega; no hay destinatarios hardcodeados ni nuevos secretos ni correos reales en pruebas. Ver [módulo Managers Notes](../docs/modules/managers-notes/README.md).
