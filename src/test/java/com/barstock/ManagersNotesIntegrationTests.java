@@ -1,6 +1,9 @@
 package com.barstock;
 
 import com.barstock.model.AppUser;
+import com.barstock.model.ManagersNote;
+import com.barstock.repository.TipEmployeeRepository;
+import com.barstock.model.TipEmployee;
 import com.barstock.repository.UserRepository;
 import com.barstock.repository.ManagersNoteRepository;
 import com.barstock.service.BusinessCalendar;
@@ -31,10 +34,18 @@ class ManagersNotesIntegrationTests {
     @Autowired UserRepository users;
     @Autowired ManagersNoteRepository reports;
     @Autowired BusinessCalendar calendar;
-    @BeforeEach void fixture(){
+    @Autowired TipEmployeeRepository employees;
+    private long managerId;
+    @BeforeEach void fixture()throws Exception{
         if(users.findByEmail("managers-test@example.invalid").isEmpty()){
             var u=new AppUser();u.setEmail("managers-test@example.invalid");u.setName("Alex Example");u.setPasswordHash("synthetic-disabled");u.setRole("ADMIN");users.save(u);
         }
+        managerId=employee("Alex Manager","MANAGERS","FLOOR",true);
+    }
+    long employee(String name,String sector,String team,boolean active)throws Exception{
+        return json.readTree(mvc.perform(post("/api/general/employees").with(csrf()).contentType(MediaType.APPLICATION_JSON)
+            .content(json.createObjectNode().put("name",name).put("position","FOH Supervisor").put("sector",sector).put("team",team).put("active",active).toString()))
+            .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString()).path("id").asLong();
     }
     long location(String name)throws Exception{
         return json.readTree(mvc.perform(post("/api/locations").with(csrf()).contentType(MediaType.APPLICATION_JSON)
@@ -47,7 +58,8 @@ class ManagersNotesIntegrationTests {
         note.put("id","0e587281-ff87-44b4-8eac-13893c76b423").put("text",text).put("author","Forged actor").put("initials","XX");
         sections.addObject().put("key","CLOSING").put("responsible","").putArray("notes");
         sections.addObject().put("key","KITCHEN").put("responsible","Synthetic chef").putArray("notes");
-        b.putArray("completedTasks").add("TILLS").add("FIRE_ESCAPES");return b;
+        b.putArray("completedTasks").add("TILLS").add("FIRE_ESCAPES");
+        var assignments=b.putArray("taskAssignments");assignments.addObject().put("key","TILLS").put("managerId",managerId);assignments.addObject().put("key","FIRE_ESCAPES").put("managerId",managerId);return b;
     }
     JsonNode save(String path,ObjectNode body)throws Exception{
         return json.readTree(mvc.perform(put(path).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(body.toString()))
@@ -62,6 +74,8 @@ class ManagersNotesIntegrationTests {
         assertEquals(1,original.path("revision").asLong());assertEquals("Alex Example",original.path("sections").get(0).path("notes").get(0).path("author").asText());
         assertEquals("AE",original.path("sections").get(0).path("notes").get(0).path("initials").asText());
         var checks=original.path("checklist");assertEquals("Alex Example",checks.get(1).path("author").asText());assertFalse(checks.get(1).path("completedAt").isNull());
+        assertEquals("Alex Manager",checks.get(1).path("managerName").asText());assertEquals("AM",checks.get(1).path("managerInitials").asText());
+        assertEquals(managerId,checks.get(1).path("managerId").asLong());assertEquals(users.findByEmail("managers-test@example.invalid").orElseThrow().getId().longValue(),checks.get(1).path("recordedById").asLong());
         assertEquals(id,save(path,input(0,"Keep this note")).path("id").asLong());
         mvc.perform(put(path).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(input(0,"Stale replacement").toString())).andExpect(status().isConflict());
         var updated=save(path,input(1,"Updated note"));assertEquals(2,updated.path("revision").asLong());
@@ -93,6 +107,54 @@ class ManagersNotesIntegrationTests {
         mvc.perform(put(BASE+"/"+loc+"/"+day.plusDays(1)).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(input(0,"No future edits").toString())).andExpect(status().isBadRequest());
         mvc.perform(get(BASE).param("locationId",""+loc).param("startDate",calendar.weekStart(day).plusDays(1).toString())).andExpect(status().isBadRequest());
         mvc.perform(put(path).contentType(MediaType.APPLICATION_JSON).content(input(0,"Missing CSRF").toString())).andExpect(status().isForbidden());
+    }
+    @Test void managementSectorIsIndependentOfTipsAndAssignmentsRejectInvalidOrForgedIds()throws Exception{
+        long duplicate=employee("Andrew Manager","MANAGERS","KITCHEN",true),inactive=employee("Inactive Manager","MANAGERS","FLOOR",false),notManagement=employee("Floor Lead","FLOOR","MANAGER",true);
+        var choices=json.readTree(mvc.perform(get(BASE+"/managers")).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        var seen=new java.util.HashMap<Long,String>();choices.forEach(e->seen.put(e.path("id").asLong(),e.path("initials").asText()));
+        assertEquals("AM",seen.get(managerId));assertEquals("AM",seen.get(duplicate));assertFalse(seen.containsKey(inactive));assertFalse(seen.containsKey(notManagement));
+        long loc=location("Assignment validation");String path=BASE+"/"+loc+"/"+calendar.today();
+        for(long bad:new long[]{inactive,notManagement,999999999L}){
+            var body=input(0,"Rejected");((ObjectNode)body.path("taskAssignments").get(0)).put("managerId",bad);
+            mvc.perform(put(path).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(body.toString())).andExpect(status().isBadRequest());
+        }
+        var old=input(0,"Old payload");old.remove("taskAssignments");
+        mvc.perform(put(path).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(old.toString())).andExpect(status().isBadRequest());
+        var missing=input(0,"Missing manager");missing.withArray("taskAssignments").removeAll();
+        mvc.perform(put(path).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(missing.toString())).andExpect(status().isBadRequest());
+        var valid=input(0,"Valid choice");((ObjectNode)valid.path("taskAssignments").get(0)).put("managerId",duplicate).put("managerName","Forged name").put("managerInitials","XX");
+        var saved=save(path,valid);assertEquals("Andrew Manager",saved.path("checklist").get(8).path("managerName").asText());
+        var oldClient=input(1,"Old edit");oldClient.remove("taskAssignments");assertEquals(duplicate,save(path,oldClient).path("checklist").get(8).path("managerId").asLong());
+        oldClient.put("revision",2);oldClient.withArray("completedTasks").remove(0);
+        mvc.perform(put(path).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(oldClient.toString())).andExpect(status().isConflict());
+    }
+    @Test void savedManagerSnapshotSurvivesRenamingAndDeactivationAndOnlyExplicitChangeReplacesIt()throws Exception{
+        long loc=location("Snapshot validation");String path=BASE+"/"+loc+"/"+calendar.today();
+        var saved=save(path,input(0,"Initial"));var prior=saved.path("checklist").get(8);var person=employees.findById(managerId).orElseThrow();
+        person.setName("Renamed Manager");person.setActive(false);employees.saveAndFlush(person);
+        assertEquals(saved,save(path,input(0,"Initial"))); // identical retry after staff changes
+        var edited=save(path,input(1,"Other notes"));assertEquals(prior,edited.path("checklist").get(8));
+        var cleared=input(2,"Other notes");cleared.withArray("completedTasks").remove(0);cleared.withArray("taskAssignments").remove(0);
+        var clear=save(path,cleared);assertFalse(clear.path("checklist").get(8).path("completed").asBoolean());
+        mvc.perform(put(path).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(input(3,"No inactive reassign").toString())).andExpect(status().isBadRequest());
+        long replacement=employee("Replacement Manager","MANAGERS","KITCHEN",true);var replace=input(3,"Other notes");((ObjectNode)replace.path("taskAssignments").get(0)).put("managerId",replacement);
+        var reassigned=save(path,replace);assertEquals("Replacement Manager",reassigned.path("checklist").get(8).path("managerName").asText());assertEquals("Alex Manager",reassigned.path("checklist").get(1).path("managerName").asText());
+        mvc.perform(post(path+"/finalize").with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"revision\":4}")).andExpect(status().isOk());
+        mvc.perform(put(path).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(replace.put("revision",5).toString())).andExpect(status().isConflict());
+    }
+    @Test void legacyDraftRetainsHistoricalAttributionAndOmittedFieldsUntilExplicitAssignment()throws Exception{
+        long loc=location("Legacy attribution");var day=calendar.today();String path=BASE+"/"+loc+"/"+day;
+        var blank=json.readTree(mvc.perform(get(path)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        var original=json.createObjectNode();original.set("sections",blank.path("sections"));original.set("checklist",blank.path("checklist"));
+        ((ObjectNode)original.path("checklist").get(8)).put("completed",true).put("author","Former Actor").put("initials","FA").put("completedAt","2026-01-01T10:00:00Z");
+        var row=new ManagersNote(loc,"Legacy attribution",day,original.toString());row.edit(original.toString());reports.saveAndFlush(row);
+        var before=json.readTree(mvc.perform(get(path)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).path("checklist").get(8);
+        assertEquals("Former Actor",before.path("author").asText());assertFalse(before.has("managerId"));assertFalse(before.has("managerName"));
+        var body=input(1,"Historical edit");body.withArray("completedTasks").remove(1);body.remove("taskAssignments");
+        assertEquals(before,save(path,body).path("checklist").get(8));
+        body.put("revision",2);body.putArray("taskAssignments");assertEquals(before,save(path,body).path("checklist").get(8));
+        body.withArray("taskAssignments").addObject().put("key","TILLS").put("managerId",managerId);
+        assertEquals("Alex Manager",save(path,body).path("checklist").get(8).path("managerName").asText());
     }
     @Test void simultaneousIdenticalCreationReturnsSamePersistedRevision()throws Exception{
         long loc=location("Concurrency example");var day=calendar.today();String path=BASE+"/"+loc+"/"+day;

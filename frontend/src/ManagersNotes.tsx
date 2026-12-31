@@ -3,6 +3,7 @@ import {ApiError,tipsApi} from './api'
 import {addDays,businessToday,calendarDate} from './businessCalendar'
 import {managersNotesApi,type ManagersNoteInput,type ManagersReport,type DaySummary,type ManagersPeriod,type SectionKey} from './managersNotesApi'
 import {managersPeriodDays,managersPeriodStart,managersWeekSummary} from './managersNotesCalendar'
+import {initialChecklist,selectionFor,changeSelection,managerOptions,hasUnconfirmedSelection} from './managersChecklist'
 import {useScopedRead} from './useScopedRead'
 import ManagersNotesSales from './ManagersNotesSales'
 import ManagersNotesEmail from './ManagersNotesEmail'
@@ -15,7 +16,7 @@ const time=new Intl.DateTimeFormat('es-IE',{dateStyle:'short',timeStyle:'short',
 const sectionTitle:Record<SectionKey,string>={OPENING:'Opening',CLOSING:'Closing',KITCHEN:'Kitchen'}
 const roleTitle:Record<SectionKey,string>={OPENING:'MOD (Manager on Duty)',CLOSING:'MOD (Manager on Duty)',KITCHEN:'COD (Chef on Duty)'}
 const reportLabel=(d?:DaySummary)=>d?.state==='FINALIZED'?'Finalizado':d?'Borrador':'Sin informe'
-const original=(report:ManagersReport):ManagersNoteInput=>({revision:report.revision,sections:report.sections.map(s=>({key:s.key,responsible:s.responsible,notes:s.notes.map(n=>({id:n.id,text:n.text}))})),completedTasks:report.checklist.filter(c=>c.completed).map(c=>c.key)})
+const original=(report:ManagersReport):ManagersNoteInput=>({revision:report.revision,sections:report.sections.map(s=>({key:s.key,responsible:s.responsible,notes:s.notes.map(n=>({id:n.id,text:n.text}))})),...initialChecklist(report.checklist)})
 const errorMessage=(error:unknown)=>error instanceof Error?error.message:'No se pudo completar la operación.'
 
 export default function ManagersNotes(){
@@ -106,15 +107,17 @@ function ReportEditor({initial,periodStart,editableScope,onDirty,onBusy,onSaved,
  const [busy,setBusy]=useState(false)
  const writing=useRef(false)
  const employees=useScopedRead('managers-note-employee-options',tipsApi.employees)
+ const managerRead=useScopedRead('managers-checklist-options',managersNotesApi.managers)
  const dirty=JSON.stringify(draft)!==JSON.stringify(original(report))
  const editable=editableScope&&report.state==='DRAFT'&&!conflict&&!busy
- const invalid=draft.sections.some(s=>s.notes.some(n=>!n.text.trim()))
+ const invalidAssignments=hasUnconfirmedSelection(draft,report.checklist,managerRead.status==='ready'?managerRead.data:undefined)
+ const invalid=draft.sections.some(s=>s.notes.some(n=>!n.text.trim()))||invalidAssignments
  useEffect(()=>{onDirty(dirty)},[dirty,onDirty])
  useEffect(()=>()=>{onDirty(false);onBusy(false)},[onDirty,onBusy])
  function modifySection(key:SectionKey,action:(section:ManagersNoteInput['sections'][number])=>ManagersNoteInput['sections'][number]){
   setMessage('');setDraft(old=>({...old,sections:old.sections.map(section=>section.key===key?action(section):section)}))
  }
- function check(key:string,done:boolean){setMessage('');setDraft(old=>({...old,completedTasks:done?[...old.completedTasks,key]:old.completedTasks.filter(c=>c!==key)}))}
+ function check(key:string,selection:string){setMessage('');setDraft(old=>({...old,...changeSelection(old,key,selection)}))}
  async function write(finalize:boolean){
   if(writing.current||!editable||(!finalize&&invalid))return
   if(finalize&&(!report.id||dirty||!window.confirm(`¿Finalizar el informe? No se podrá seguir editando. ${draft.completedTasks.length<report.checklist.length?'Quedan tareas sin marcar.':''}`)))return
@@ -153,11 +156,25 @@ function ReportEditor({initial,periodStart,editableScope,onDirty,onBusy,onSaved,
     {editable&&<button className="secondary" disabled={section.notes.length>=20} onClick={()=>modifySection(section.key,s=>({...s,notes:[...s.notes,{id:crypto.randomUUID(),text:''}]}))}>+ Añadir nota</button>}
    </section>)}
   </div>
+  {invalidAssignments&&<div className="error" role="alert">Revisa las iniciales pendientes antes de guardar: algún empleado ya no está disponible o el listado aún no está confirmado.</div>}
+  {report.state==='DRAFT'&&managerRead.status==='error'&&<div className="error" role="alert">No se pudieron cargar las iniciales de Management. <button className="secondary" onClick={managerRead.retry}>Reintentar</button></div>}
+  {report.state==='DRAFT'&&managerRead.status==='loading'&&<div className="loading" role="status">Cargando iniciales de Management…</div>}
+  {report.state==='DRAFT'&&managerRead.status==='ready'&&managerRead.data?.length===0&&<p className="section-copy">No hay empleados activos en Management. Registra uno para completar tareas.</p>}
   <div className="managers-check-grid">
    {(['DAILY','CLOSING'] as const).map(category=>{
     const checks=report.checklist.filter(c=>c.category===category),done=checks.filter(c=>draft.completedTasks.includes(c.key)).length
     return <section className="card managers-checklist" key={category}><div className="managers-row"><h3>{category==='DAILY'?'Daily Manager Tasks':'Closing Check List'}</h3><strong>{done}/{checks.length}</strong></div>
-     {checks.map(item=>{const checked=draft.completedTasks.includes(item.key);return <div className="managers-check" key={item.key}><label><input type="checkbox" checked={checked} disabled={!editable} onChange={e=>check(item.key,e.target.checked)}/><span>{item.label}</span></label>{checked&&<small>{item.completed&&item.completedAt?`${item.initials} · ${item.author} · ${time.format(new Date(item.completedAt))}`:'Pendiente de guardar'}</small>}</div>})}
+     {checks.map(item=>{
+      const selection=selectionFor(draft,item.key),savedSelection=selectionFor(initialChecklist([item]),item.key)
+      const options=managerOptions(item,managerRead.data??[])
+      if(selection&&!options.some(o=>o.value===selection))options.push({value:selection,label:`Empleado #${selection} (no disponible)`})
+      return <div className="managers-check" key={item.key}><label><span>{item.label}</span>
+       <select aria-label={`Iniciales: ${item.label}`} value={selection} disabled={!editable||managerRead.status!=='ready'} onChange={e=>check(item.key,e.target.value)}>
+        {options.map(o=><option key={o.value} value={o.value}>{o.label}</option>)}
+       </select></label>
+       {selection!==''&&<small>{selection===savedSelection&&item.completedAt?item.managerId!=null?`${item.managerInitials} · ${item.managerName} · Registrado por ${item.author} · ${time.format(new Date(item.completedAt))}`:`Registro histórico: ${item.initials} · ${item.author} · ${time.format(new Date(item.completedAt))}`:'Pendiente de guardar'}</small>}
+      </div>
+     })}
     </section>
    })}
   </div>

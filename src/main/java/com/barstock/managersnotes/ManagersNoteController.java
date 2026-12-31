@@ -14,6 +14,7 @@ import java.util.Map;
 public class ManagersNoteController {
     private final ManagersNoteService reports;
     public ManagersNoteController(ManagersNoteService reports){this.reports=reports;}
+    @GetMapping("/managers") public ResponseEntity<?> managers(){return noStore(reports.managers());}
     @GetMapping("/locations") public ResponseEntity<?> locations(){return noStore(reports.locations());}
     @GetMapping public ResponseEntity<?> period(@RequestParam Long locationId,@RequestParam LocalDate startDate){return noStore(reports.period(locationId,startDate));}
     @GetMapping("/{locationId}/{date}") public ResponseEntity<ManagersNoteView> get(@PathVariable Long locationId,@PathVariable LocalDate date){return noStore(reports.get(locationId,date));}

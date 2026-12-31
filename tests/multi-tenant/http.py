@@ -180,8 +180,13 @@ la=ca('/locations','POST',{'name':'Notes A','address':'Synthetic A'},expect=201)
 lb=cb('/locations','POST',{'name':'Notes B','address':'Synthetic B'},expect=201)['id']
 assert ca('/general/managers-notes/locations') == [{'id':la,'name':'Notes A'}]
 assert cb('/general/managers-notes/locations') == [{'id':lb,'name':'Notes B'}]
+ma=ca('/general/employees','POST',{'name':'Synthetic Alpha Manager','position':'FOH Supervisor','sector':'MANAGERS','team':'FLOOR','active':True},expect=201)['id']
+mb=cb('/general/employees','POST',{'name':'Synthetic Beta Manager','position':'FOH Supervisor','sector':'MANAGERS','team':'KITCHEN','active':True},expect=201)['id']
+assert ca('/general/managers-notes/managers')==[{'id':ma,'name':'Synthetic Alpha Manager','initials':'SAM'}]
+assert cb('/general/managers-notes/managers')==[{'id':mb,'name':'Synthetic Beta Manager','initials':'SBM'}]
 url='/general/managers-notes/'+str(la)+'/'+note_day
-body={'revision':0,'sections':[{'key':'OPENING','responsible':'Synthetic manager','notes':[{'id':'dc7a8eda-acdb-4c1f-8ffc-69ea1242a889','text':'Scoped private fixture'}]},{'key':'CLOSING','responsible':'','notes':[]},{'key':'KITCHEN','responsible':'','notes':[]}],'completedTasks':['TILLS']}
+body={'revision':0,'sections':[{'key':'OPENING','responsible':'Synthetic manager','notes':[{'id':'dc7a8eda-acdb-4c1f-8ffc-69ea1242a889','text':'Scoped private fixture'}]},{'key':'CLOSING','responsible':'','notes':[]},{'key':'KITCHEN','responsible':'','notes':[]}],'completedTasks':['TILLS'],'taskAssignments':[{'key':'TILLS','managerId':ma}]}
+ca(url,'PUT',{**body,'taskAssignments':[{'key':'TILLS','managerId':mb}]},expect=400)
 a_note=ca(url,'PUT',body)
 assert a_note['revision']==1 and a_note['sections'][0]['notes'][0]['author']=='Company A'
 assert ca(url,'PUT',body)['id']==a_note['id']

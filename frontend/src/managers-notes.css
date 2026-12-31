@@ -16,6 +16,7 @@
 .managers-section,.managers-checklist{display:grid;align-content:start;gap:12px;min-width:0}.managers-section input,.managers-note textarea{width:100%;min-width:0}
 .managers-note{display:grid;gap:5px;border-bottom:1px solid var(--border);padding-bottom:10px}.managers-note textarea{resize:vertical;min-height:66px;background:var(--field);border:1px solid var(--border);border-radius:7px;padding:8px;color:var(--text);font:inherit;line-height:1.45}
 .managers-count,.managers-check small{font-size:.73rem;color:var(--muted)}.managers-check{display:grid;gap:4px;padding-block:6px;border-bottom:1px solid var(--border)}
-.managers-check label{display:flex;align-items:flex-start;gap:9px;font-size:.87rem;line-height:1.4}.managers-check label input{width:17px;height:17px;margin:2px 0 0;flex-shrink:0;accent-color:var(--accent)}.managers-check small{margin-left:26px}
+.managers-check label{display:grid;grid-template-columns:minmax(0,1fr) minmax(108px,45%);align-items:center;gap:8px;font-size:.87rem;line-height:1.4}.managers-check select{width:100%;min-width:0;min-height:36px;font-size:.82rem}.managers-check small{margin-left:0;text-align:right}.managers-check select:disabled{opacity:.85;color:var(--text)}
+@media(max-width:440px){.managers-check label{grid-template-columns:1fr}.managers-check small{text-align:left}}
 @media(max-width:900px){.managers-section-grid,.managers-check-grid{grid-template-columns:1fr}}
 @media(max-width:600px){.managers-days{grid-template-columns:repeat(4,minmax(0,1fr))}.managers-day{min-height:60px}.managers-actions{justify-content:flex-start}}

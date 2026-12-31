@@ -3,6 +3,9 @@ package com.barstock.managersnotes;
 import com.barstock.demo.WorkspaceDataSource;
 import com.barstock.model.BarLocation;
 import com.barstock.model.ManagersNote;
+import com.barstock.model.TipEmployee;
+import com.barstock.repository.TipEmployeeRepository;
+import com.barstock.tenant.EmployeeAccounts;
 import com.barstock.repository.BarLocationRepository;
 import com.barstock.repository.ManagersNoteRepository;
 import com.barstock.repository.UserRepository;
@@ -44,15 +47,20 @@ public class ManagersNoteService {
         new Task("CASH_BAGGED","Cash dated, bagged and initialed","CLOSING")
     );
     private record Task(String key,String label,String category){}
-    private record Actor(String name,String initials){}
+    private record Actor(String name,String initials,Long userId){}
     public record Content(List<SectionView> sections,List<ChecklistView> checklist){}
     public record NoteInput(@NotBlank @Size(max=36) String id,@NotBlank @Size(max=1000) String text){}
     public record SectionInput(@NotBlank @Size(max=12) String key,@NotNull @Size(max=120) String responsible,
             @NotNull @Size(max=20) List<@NotNull @Valid NoteInput> notes){}
+    public record TaskAssignmentInput(@NotBlank @Size(max=40) String key,@NotNull @Positive Long managerId){}
     public record SaveInput(@NotNull @PositiveOrZero Long revision,@NotNull @Size(min=3,max=3) List<@NotNull @Valid SectionInput> sections,
-            @NotNull @Size(max=14) List<@NotBlank @Size(max=40) String> completedTasks){}
+            @NotNull @Size(max=14) List<@NotBlank @Size(max=40) String> completedTasks,
+            @Size(max=14) List<@NotNull @Valid TaskAssignmentInput> taskAssignments){
+        public SaveInput(Long revision,List<SectionInput> sections,List<String> completedTasks){this(revision,sections,completedTasks,null);}
+    }
     public record FinalizeInput(@NotNull @Positive Long revision){}
     public record LocationView(Long id,String name){}
+    public record ManagerOption(Long id,String name,String initials){}
     public record DaySummary(Long id,LocalDate date,String state,long revision,int completedTasks){}
     public record PeriodView(Long locationId,LocalDate startDate,LocalDate today,List<DaySummary> days){}
     private final BarLocationRepository locations;
@@ -61,12 +69,19 @@ public class ManagersNoteService {
     private final ObjectMapper json;
     private final UserRepository users;
     private final WorkspaceDataSource workspace;
-    public ManagersNoteService(BarLocationRepository locations,ManagersNoteRepository reports,BusinessCalendar calendar,ObjectMapper json,UserRepository users,WorkspaceDataSource workspace){
-        this.locations=locations;this.reports=reports;this.calendar=calendar;this.json=json;this.users=users;this.workspace=workspace;
+    private final TipEmployeeRepository employees;
+    private final EmployeeAccounts employeeAccounts;
+    public ManagersNoteService(BarLocationRepository locations,ManagersNoteRepository reports,BusinessCalendar calendar,ObjectMapper json,UserRepository users,WorkspaceDataSource workspace,TipEmployeeRepository employees,EmployeeAccounts employeeAccounts){
+        this.locations=locations;this.reports=reports;this.calendar=calendar;this.json=json;this.users=users;this.workspace=workspace;this.employees=employees;this.employeeAccounts=employeeAccounts;
     }
 
     @Transactional(readOnly=true)
     public List<LocationView> locations(){return locations.findAllByOrderByNameAscIdAsc().stream().map(l->new LocationView(l.getId(),l.getName())).toList();}
+
+    /** Scoped directory: Management is the employee sector, independent of tip team or login role. */
+    @Transactional(readOnly=true)
+    public List<ManagerOption> managers(){return employees.findAllBySectorAndActiveTrueOrderByNameAscIdAsc(TipEmployee.Sector.MANAGERS)
+            .stream().map(ManagersNoteService::managerOption).toList();}
 
     @Transactional(readOnly=true)
     public PeriodView period(Long locationId,LocalDate start){
@@ -88,6 +103,9 @@ public class ManagersNoteService {
     @Transactional
     public ManagersNoteView save(Long locationId,LocalDate date,SaveInput input){
         editableDate(date);
+        // Match employee lifecycle lock order: company before location/employee. This prevents a
+        // new assignment from racing a manager's deactivation or department change in live SaaS.
+        if(input.taskAssignments()!=null)employeeAccounts.lockCompany();
         // Serialize creates AND edits using the scoped location row. No competing inserts on a lost response.
         var location=requireLocation(locationId,true);
         var existing=reports.findByLocationIdAndDate(locationId,date);
@@ -161,11 +179,38 @@ public class ManagersNoteService {
         }
         var completed=new HashSet<>(input.completedTasks());
         if(completed.size()!=input.completedTasks().size()||!TASKS.stream().map(Task::key).collect(Collectors.toSet()).containsAll(completed))throw bad("Checklist inválido.");
+        boolean modern=input.taskAssignments()!=null;
+        Map<String,Long> selected=new HashMap<>();
+        if(modern)for(var a:input.taskAssignments()){
+            if(!completed.contains(a.key())||selected.put(a.key(),a.managerId())!=null)throw bad("Asignaciones de checklist inválidas.");
+        }
         var checksByKey=prior.checklist().stream().collect(Collectors.toMap(ChecklistView::key,Function.identity()));
+        // Resolve only actual new/replaced assignments. A saved ID keeps its name/initials/time
+        // even if its employee was later renamed, deactivated or moved out of Management.
+        var needed=new TreeSet<Long>();
+        for(var t:TASKS){var id=selected.get(t.key());if(id!=null&&(!checksByKey.get(t.key()).completed()||!Objects.equals(id,checksByKey.get(t.key()).managerId())))needed.add(id);}
+        Map<Long,ManagerOption> managers=new HashMap<>();
+        for(Long id:needed){
+            var employee=employees.findLockedById(id).filter(e->e.isActive()&&e.getSector()==TipEmployee.Sector.MANAGERS)
+                .orElseThrow(()->bad("Selecciona un empleado activo de Management para la tarea."));
+            managers.put(id,managerOption(employee));
+        }
         List<ChecklistView> checklist=TASKS.stream().map(t->{
-            var existingCheck=checksByKey.get(t.key());boolean done=completed.contains(t.key());
-            if(existingCheck.completed()==done)return existingCheck;
-            return new ChecklistView(t.key(),t.label(),t.category(),done,done?actor.name():null,done?actor.initials():null,done?now:null);
+            var existingCheck=checksByKey.get(t.key());boolean done=completed.contains(t.key());Long id=selected.get(t.key());
+            if(!done){
+                // Older clients cannot silently discard a new explicit manager selection.
+                if(!modern&&existingCheck.completed())throw conflict("Recarga la versión actual para cambiar las iniciales del checklist.");
+                return existingCheck.completed()?new ChecklistView(t.key(),t.label(),t.category(),false,null,null,null):existingCheck;
+            }
+            if(id!=null){
+                if(existingCheck.completed()&&Objects.equals(id,existingCheck.managerId()))return existingCheck;
+                var manager=managers.get(id);
+                return new ChecklistView(t.key(),t.label(),t.category(),true,actor.name(),actor.initials(),now,
+                    manager.id(),manager.name(),manager.initials(),actor.userId());
+            }
+            if(existingCheck.completed()&&(!modern||existingCheck.managerId()==null))return existingCheck;
+            // Older payloads can preserve historical completion, but cannot create new actor-only checks.
+            throw bad("Selecciona las iniciales de Management para cada tarea completada.");
         }).toList();
         return new Content(List.copyOf(sections),checklist);
     }
@@ -174,14 +219,23 @@ public class ManagersNoteService {
         if(result.length()>max||result.codePoints().anyMatch(c->Character.isISOControl(c)&&!(multiline&&(c=='\n'||c=='\r'||c=='\t'))))throw bad("Texto inválido.");
         return result;
     }
+    private static String initials(String name){
+        return Arrays.stream(name.split("\\s+")).filter(s->!s.isBlank()).limit(3).map(s->s.substring(0,s.offsetByCodePoints(0,1)))
+                .collect(Collectors.joining()).toUpperCase(Locale.ROOT);
+    }
+    private static ManagerOption managerOption(TipEmployee employee){
+        // A historical employee name may contain control whitespace; display a bounded safe snapshot.
+        String name=employee.getName().replaceAll("[\\p{Cntrl}]"," ").strip();
+        if(name.isBlank())name="Empleado #"+employee.getId();
+        return new ManagerOption(employee.getId(),name,initials(name));
+    }
     private Actor actor(){
         var auth=SecurityContextHolder.getContext().getAuthentication();
         if(auth==null||!auth.isAuthenticated())throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"Inicia sesión.");
-        String name=workspace.isDemo()?"Cuenta de prueba":users.findByEmail(auth.getName()).map(u->u.getName()).orElse("Usuario de BarStock");
-        // Display name snapshot, not the login email; attribution is derived server-side, never trusted from the body.
+        var user=workspace.isDemo()?Optional.<com.barstock.model.AppUser>empty():users.findByEmail(auth.getName());
+        String name=workspace.isDemo()?"Cuenta de prueba":user.map(u->u.getName()).orElse("Usuario de BarStock");
+        // Actor is the account that saved the report, not a manager inferred from the submitted ID.
         name=clean(name,120,false);if(name.isBlank())name="Usuario de BarStock";
-        String initials=Arrays.stream(name.split("\\s+")).filter(s->!s.isBlank()).limit(3).map(s->s.substring(0,s.offsetByCodePoints(0,1)))
-            .collect(Collectors.joining()).toUpperCase(Locale.ROOT);
-        return new Actor(name,initials);
+        return new Actor(name,initials(name),user.map(u->u.getId()).orElse(null));
     }
 }

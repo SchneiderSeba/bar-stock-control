@@ -93,7 +93,7 @@ public class DemoDataController {
         var sections=List.of(new com.barstock.managersnotes.ManagersNoteService.SectionInput("OPENING","Robin Demo",List.of(note)),
             new com.barstock.managersnotes.ManagersNoteService.SectionInput("CLOSING","",List.of()),
             new com.barstock.managersnotes.ManagersNoteService.SectionInput("KITCHEN","Sam Demo",List.of()));
-        managersNotes.save(noteLocation.getId(),today,new com.barstock.managersnotes.ManagersNoteService.SaveInput(0L,sections,List.of("OPENING_WALK")));
+
 
         var brewery = supplier("Cervecería de ejemplo", "pedidos.cerveza@example.invalid");
         var drinks = supplier("Distribución de ejemplo", "pedidos.bebidas@example.invalid");
@@ -117,6 +117,8 @@ public class DemoDataController {
         var floor = employee("Alex Demo", TipEmployee.Team.FLOOR, TipEmployee.Sector.BAR, "Bartender", "17.50");
         var kitchen = employee("Sam Demo", TipEmployee.Team.KITCHEN, TipEmployee.Sector.KITCHEN, "Commi Chef", "18.25");
         var manager = employee("Robin Demo", TipEmployee.Team.MANAGER, TipEmployee.Sector.MANAGERS, "FOH Supervisor", "21");
+        managersNotes.save(noteLocation.getId(),today,new com.barstock.managersnotes.ManagersNoteService.SaveInput(0L,sections,List.of("OPENING_WALK"),
+            List.of(new com.barstock.managersnotes.ManagersNoteService.TaskAssignmentInput("OPENING_WALK",manager.getId()))));
         labor.target(new GeneralLaborController.TargetInput(LaborTarget.PeriodType.WEEK, monday, money("54")));
         labor.target(new GeneralLaborController.TargetInput(LaborTarget.PeriodType.MONTH, today.withDayOfMonth(1), money("216")));
         var period = tips.createPeriod(new TipController.PeriodInput(monday));
