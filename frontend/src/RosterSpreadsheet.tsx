@@ -11,7 +11,7 @@ const dateLabel = new Intl.DateTimeFormat('es-ES',{weekday:'short',day:'numeric'
 const longDate = new Intl.DateTimeFormat('es-ES',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'UTC'})
 
 type Props={days:string[];rows:RosterPerson[];today:string;totals:(day:string)=>number|undefined;known:boolean;ready:boolean;
- busy:boolean;loading:boolean;filter:string;draft:PlanDraft|null;result:ShiftWriteResult|null;confirmRemoval:boolean;emptyMessage:string;
+ busy:boolean;loading:boolean;filter:string;exportReady:boolean;draft:PlanDraft|null;result:ShiftWriteResult|null;confirmRemoval:boolean;emptyMessage:string;
  open:(value:PlanDraft|null)=>void;requestRemoval:(value:PlanDraft)=>void;change:(value:PlanDraft)=>void;save:()=>void;remove:()=>void;
  confirm:(value:boolean)=>void;refresh:()=>void;cancelAndReload:()=>void}
 
@@ -36,11 +36,11 @@ export default function RosterSpreadsheet(p:Props){
   const needsReload=p.result?.status==='write-failed'&&p.result.retryRequiresReload
   return <>
     <p className="roster-sheet-help">Edita Inicio / Fin (HH:mm, 24 h; escribe 1730 para 17:30) y guarda cada intervalo. Marca +1 si termina al día siguiente. Usa Tab para cambiar de celda. Las horas registradas se siguen editando desde Calendario.</p>
-    <RosterSheetExport days={p.days} rows={p.rows} filter={p.filter} ready={p.ready&&p.known&&!p.draft&&!p.busy}/>
+    <RosterSheetExport days={p.days} rows={p.rows} filter={p.filter} ready={p.exportReady&&p.ready&&p.known&&!p.draft&&!p.busy}/>
     {p.draft&&<div className="roster-sheet-status" role="status">Editando {p.rows.find(r=>r.id===p.draft?.employeeId)?.name} · {longDate.format(calendarDate(p.draft.day))}. Guarda o cancela para editar otro turno.</div>}
     <div className="roster-scroll roster-sheet-scroll" role="region" aria-label="Planilla quincenal de horarios, desplazable" tabIndex={0} aria-busy={p.loading}>
       <table className="roster-sheet-table" style={{minWidth:180+p.days.length*160}}
-        onPointerOver={event=>{if(event.pointerType!=='touch')setHover(cellAddress(event.target))}}
+        onPointerMove={event=>{if(event.pointerType!=='touch'){const next=cellAddress(event.target);setHover(previous=>previous?.personId===next?.personId&&previous?.slot===next?.slot&&previous?.column===next?.column?previous:next)}}}
         onPointerLeave={()=>setHover(null)}
         onFocusCapture={event=>{setHover(null);setFocused(cellAddress(event.target))}}
         onBlurCapture={event=>setFocused(cellAddress(event.relatedTarget))}>

@@ -212,7 +212,7 @@ export default function GeneralShifts(){
         </div>
         <label className="roster-search">Buscar empleado o puesto<input type="search" maxLength={250} disabled={!!planEdit} value={search} onChange={event=>setSearch(event.target.value)} placeholder="Buscar…"/></label>
       </div>
-      {rosterMode==='sheet'?<RosterSpreadsheet days={roster.days} rows={visibleRows} filter={search} today={today}
+      {rosterMode==='sheet'?<RosterSpreadsheet days={roster.days} rows={visibleRows} filter={search} exportReady={shiftRead.status==='ready'} today={today}
         totals={day=>planRead.data?.filter(plan=>plan.startsAt.slice(0,10)===day).reduce((sum,plan)=>sum+plan.plannedMinutes,0)}
         known={planRead.data!==undefined} ready={canEditPlans} busy={busy} loading={employeeRead.status==='loading'||planRead.status==='loading'}
         draft={planEdit} result={planResult} confirmRemoval={confirmRemoval} open={openPlan} requestRemoval={value=>{openPlan(value);setConfirmRemoval(true)}} change={value=>{setPlanEdit(value);setPlanResult(null)}}
