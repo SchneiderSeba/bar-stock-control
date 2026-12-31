@@ -3,6 +3,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { performance } from 'node:perf_hooks';
 import { createTelemetry, readTelemetryConfig } from './telemetry.mjs';
+import { validReportV3, renderReportV3 } from './managers-report.mjs';
 
 const ORDER = /^(?:BS-[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}|PO[0-9A-Z]{4}[0-9]{6}[A-Z])$/;
 const email = value => typeof value === 'string' && value.length <= 180 &&
@@ -29,13 +30,15 @@ function validManagersReport(input){
     input.location.length <= 120 && date(input.date) && b64(input.pdf) &&
     Buffer.from(input.pdf,'base64').subarray(0,5).equals(Buffer.from('%PDF-'));
 }
-function managersPayload(input,from){
+function managersPayload(input,from,modern){
   const label=input.date.slice(8,10)+'/'+input.date.slice(5,7)+'/'+input.date.slice(0,4);
-  return {from:'BarStock <'+from+'>',to:[input.recipient],subject:reportSubject(input),
+  const v3=modern?renderReportV3(input,label):null;
+  const legacy={from:'BarStock <'+from+'>',to:[input.recipient],subject:reportSubject(input),
     html:'<div style="font:15px Arial,sans-serif;color:#17251e"><h2 style="background:#126b49;color:white;padding:16px">'+escapeHtml(input.location)+'</h2>'+
       '<h3>Managers Notes | '+label+'</h3><p>Please find attached the finalized Managers Notes report for this business day.</p><p>Kind regards,<br>BarStock</p></div>',
     text:'Managers Notes | '+label+'\nPlease find attached the finalized Managers Notes report for this business day.\nKind regards,\nBarStock',
     attachments:[{filename:'Managers-Notes-'+input.date+'.pdf',content:input.pdf}]};
+  return v3?{...legacy,...v3}:legacy;
 }
 
 
@@ -69,7 +72,7 @@ export function createServer({ token, apiKey, statusApiKey, from, enabled = fals
     if(telemetry){
       const start=performance.now();
       // Strip arbitrary paths immediately; only exact server-defined routes are retained.
-      const route=['GET /health','GET /status','POST /send','POST /send-managers-report','GET /report-status','POST /delivery-status'].includes(req.method+' '+req.url)?req.method+' '+req.url:'';
+      const route=['GET /health','GET /status','POST /send','POST /send-managers-report','POST /send-managers-report-v3','GET /report-status','POST /delivery-status'].includes(req.method+' '+req.url)?req.method+' '+req.url:'';
       res.once('finish',()=>telemetry.request(route,res.statusCode,performance.now()-start));
     }
     if (req.method === 'GET' && req.url === '/health') return respond(res, 200, 'alive');
@@ -78,7 +81,7 @@ export function createServer({ token, apiKey, statusApiKey, from, enabled = fals
       return respond(res, configured ? 200 : 503, configured ? 'ready' : 'not_configured', {latest});
     }
     if (req.method === 'GET' && req.url === '/report-status') {
-      return respond(res, reportConfigured ? 200 : 503, reportConfigured ? 'ready' : 'not_configured', {latest:latestReport});
+      return respond(res, reportConfigured ? 200 : 503, reportConfigured ? 'ready' : 'not_configured', {latest:latestReport,reportTemplate:3});
     }
     if (req.method === 'POST' && req.url === '/delivery-status') {
       // Resend's retrieval permission requires Full access; keep separate optional key here only.
@@ -111,7 +114,8 @@ export function createServer({ token, apiKey, statusApiKey, from, enabled = fals
       } catch {return respond(res,502,'lookup_unavailable');}
       finally{active--;}
     }
-    const isReport = req.url === '/send-managers-report';
+    const modern = req.url === '/send-managers-report-v3';
+    const isReport = modern || req.url === '/send-managers-report';
     const record = value => {if(isReport)latestReport=value;else latest=value;return value;};
     if (req.method !== 'POST' || (!isReport && req.url !== '/send')) return reject(res, 404, 'not_found');
     if (!(isReport ? reportConfigured : configured)) return reject(res, 503, 'not_configured');
@@ -131,7 +135,7 @@ export function createServer({ token, apiKey, statusApiKey, from, enabled = fals
       let order;
       try { order = JSON.parse(Buffer.concat(chunks).toString('utf8')); }
       catch { return reject(res, 400, 'invalid_request'); }
-      if (isReport ? !validManagersReport(order) : (!order || !ORDER.test(order.number ?? '') ||
+      if (isReport ? (!validManagersReport(order) || (modern&&!validReportV3(order.report))) : (!order || !ORDER.test(order.number ?? '') ||
           !email(order.recipient) || !email(order.replyTo) ||
           !noControls(order.subject) || order.subject.length > 240 ||
           !order.subject.endsWith('(Order #' + order.number + ')') ||
@@ -139,7 +143,7 @@ export function createServer({ token, apiKey, statusApiKey, from, enabled = fals
           !b64(order.csv) || !b64(order.pdf) || !Buffer.from(order.pdf,'base64').subarray(0,5).equals(Buffer.from('%PDF-')))) {
         return reject(res, 400, 'invalid_request');
       }
-      const payload = isReport ? managersPayload(order,from) : {
+      const payload = isReport ? managersPayload(order,from,modern) : {
         from: 'BarStock <' + from + '>',
         to: [order.recipient], reply_to: [order.replyTo], subject: order.subject,
         html: order.html, text: 'Order #' + order.number + '\nSee attached order documents.',

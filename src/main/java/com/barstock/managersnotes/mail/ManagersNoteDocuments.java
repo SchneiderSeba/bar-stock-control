@@ -9,128 +9,312 @@ import java.awt.Color;
 import java.io.*;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
+import java.text.NumberFormat;
 import java.time.*;
 import java.time.format.DateTimeFormatter;
-import java.util.ArrayList;
-import java.util.List;
-import java.util.Locale;
+import java.util.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.server.ResponseStatusException;
 
-/** Server-generated PDF. No HTML rendering, external assets or formula evaluation. */
+/** Server-generated PDF and data-only email projection from the same authorized snapshot. */
 final class ManagersNoteDocuments {
     record Sales(String state,BigDecimal todayFood,BigDecimal todayTotal,BigDecimal priorFood,BigDecimal priorTotal,
                  LocalDate priorDate,Instant updatedAt,Integer pendingChecks,Integer carriedChecks,
                  Integer missingChecks,Integer duplicateChecks,Integer historicalPending,Integer unknownCategories,
                  boolean approvedEmpty,boolean approvedPriorEmpty) {}
     record Snapshot(ManagersNoteView report,Sales sales){}
+    record Metric(String current,String prior,String delta,String percent,String tone){}
+    record Note(String text,String attribution){}
+    record Section(String title,String responsible,List<Note> notes){}
+    record Task(String label,boolean completed,String attribution){}
+    record Presentation(String state,String toastState,String updated,String priorDate,Metric total,Metric food,
+                        String pending,List<String> diagnostics,List<Section> sections,List<Task> closing,String finalized){}
     private static final DateTimeFormatter DATE=DateTimeFormatter.ofPattern("dd/MM/uuuu",Locale.ROOT);
     private static final DateTimeFormatter TIME=DateTimeFormatter.ofPattern("dd/MM/uuuu HH:mm",Locale.ROOT).withZone(BusinessCalendar.ZONE);
-    private static final Color GREEN=new Color(18,107,73),INK=new Color(25,36,32),MUTED=new Color(75,90,83),
-        LIGHT=new Color(231,245,237),DIVIDER=new Color(213,224,218);
+    private static final Color BG=new Color(244,246,248),INK=new Color(21,34,56),MUTED=new Color(78,93,110),
+        GREEN=new Color(0,127,99),TEAL=new Color(16,170,132),LIGHT=new Color(229,247,241),
+        LINE=new Color(218,225,230),RED=new Color(176,42,55),RED_LIGHT=new Color(253,238,240),
+        NEUTRAL=new Color(237,241,245),AMBER=new Color(145,84,12),AMBER_LIGHT=new Color(255,244,222);
     static String label(LocalDate date){return DATE.format(date);}
     static String filename(LocalDate date){return "Managers-Notes-"+date+".pdf";}
     static String subject(String location,LocalDate date,String ref){
         return location+" — Managers Notes | "+label(date)+" [Report #"+ref+"]";
     }
     static String subjectPreview(String location,LocalDate date){return location+" — Managers Notes | "+label(date);}
-    static byte[] create(Snapshot data){
-        try(PDDocument doc=new PDDocument();ByteArrayOutputStream out=new ByteArrayOutputStream()){
-            var report=data.report();var sales=data.sales();
-            var pages=new Pages(doc,report.locationName(),report.date(),report.state());
-            pages.heading("Sales summary");
-            pages.small("Toast snapshot: "+sales.state()+"  |  Last update: "+time(sales.updatedAt()));
-            pages.salesRow("Net sales",label(report.date()),label(sales.priorDate()),true);
-            pages.salesRow("Food",money(sales.todayFood()),money(sales.priorFood()),false);
-            pages.salesRow("Total",money(sales.todayTotal()),money(sales.priorTotal()),false);
-            if(sales.todayTotal()!=null&&sales.priorTotal()!=null){
-                var change=sales.todayTotal().subtract(sales.priorTotal());
-                pages.paragraph("Total variance: "+(change.signum()>0?"+":"")+money(change));
-            }
-            if(sales.pendingChecks()!=null||sales.carriedChecks()!=null)
-                pages.small("Checks pending: "+number(sales.pendingChecks())+"  |  Carried from earlier dates: "+number(sales.carriedChecks()));
-            if(sales.missingChecks()!=null||sales.duplicateChecks()!=null||sales.historicalPending()!=null||sales.unknownCategories()!=null)
-                pages.small("Missing checks: "+number(sales.missingChecks())+"  |  Duplicates excluded: "+number(sales.duplicateChecks())+
-                    "  |  Prior-date pending: "+number(sales.historicalPending())+"  |  Unknown categories: "+number(sales.unknownCategories()));
-            if(sales.approvedEmpty())pages.small("No orders for selected date confirmed by an administrator.");
-            if(sales.approvedPriorEmpty())pages.small("No orders for comparison date confirmed by an administrator.");
-            for(var section:report.sections()){
-                pages.heading(title(section.key()));
-                pages.small("Responsible: "+shown(section.responsible()));
-                if(section.notes().isEmpty())pages.paragraph("No notes recorded.");
-                for(var note:section.notes()){
-                    pages.paragraph(note.text());
-                    pages.small("Initials: "+shown(note.initials())+"  |  "+shown(note.author())+"  |  "+time(note.updatedAt()));
-                }
-            }
-            String previous="";
-            for(var check:report.checklist()){
-                if(!previous.equals(check.category())){
-                    previous=check.category();pages.heading(title(previous)+" checklist");
-                }
-                pages.paragraph((check.completed()?"[X] ":"[ ] ")+check.label());
-                if(check.completed()){
-                    if(check.managerId()!=null)pages.small("Initials: "+shown(check.managerInitials())+"  |  Manager: "+shown(check.managerName())+
-                        "  |  Recorded by: "+shown(check.author())+"  |  "+time(check.completedAt()));
-                    else pages.small("Initials: "+shown(check.initials())+"  |  "+shown(check.author())+"  |  "+time(check.completedAt()));
-                }
-            }
-            if(report.finalizedAt()!=null)pages.small("Finalized: "+time(report.finalizedAt())+"  |  "+shown(report.finalizedBy()));
-            if(pages.fallback)pages.small("Unsupported glyphs are printed as [U+codepoint] to preserve their identity.");
-            pages.close();doc.save(out);
-            if(out.size()>1_500_000)throw new ResponseStatusException(HttpStatus.CONFLICT,"El PDF supera el tamaño permitido. Revisa las notas antes de enviar.");
-            return out.toByteArray();
-        }catch(IOException ex){throw new IllegalStateException("Cannot create report PDF",ex);}
+    static Presentation present(Snapshot data){
+        var r=data.report();var s=data.sales();
+        List<String> diagnostics=new ArrayList<>(List.of("Carried: "+number(s.carriedChecks()),"Missing: "+number(s.missingChecks()),
+            "Duplicates excluded: "+number(s.duplicateChecks()),"Unknown categories: "+number(s.unknownCategories()),
+            "Prior-date pending: "+number(s.historicalPending())));
+        if(s.approvedEmpty())diagnostics.add("No orders for selected date confirmed by an administrator.");
+        if(s.approvedPriorEmpty())diagnostics.add("No orders for comparison date confirmed by an administrator.");
+        var sections=r.sections().stream().map(section->new Section(title(section.key()),shown(section.responsible()),
+            section.notes().stream().map(note->new Note(note.text(),"Initials: "+shown(note.initials())+" | "+shown(note.author())+" | "+time(note.updatedAt()))).toList())).toList();
+        var closing=r.checklist().stream().filter(c->"CLOSING".equals(c.category())).map(c->new Task(c.label(),c.completed(),attribution(c)))
+            .sorted(Comparator.comparing(Task::completed).reversed()).toList();
+        return new Presentation(r.state(),s.state(),time(s.updatedAt()),label(s.priorDate()),metric(s.todayTotal(),s.priorTotal()),
+            metric(s.todayFood(),s.priorFood()),number(s.pendingChecks()),List.copyOf(diagnostics),sections,closing,
+            r.finalizedAt()==null?"—":time(r.finalizedAt())+" | "+shown(r.finalizedBy()));
+    }
+    private static String attribution(ManagersNoteView.ChecklistView c){
+        if(!c.completed())return "";
+        return c.managerId()!=null?"Initials: "+shown(c.managerInitials())+" | Manager: "+shown(c.managerName())+
+            " | Recorded by: "+shown(c.author())+" | "+time(c.completedAt()):"Initials: "+shown(c.initials())+" | "+shown(c.author())+" | "+time(c.completedAt());
     }
     private static String time(Instant instant){return instant==null?"—":TIME.format(instant);}
     private static String shown(String value){return value==null||value.isBlank()?"—":value;}
     private static String number(Integer value){return value==null?"—":value.toString();}
     private static String money(BigDecimal value){
         if(value==null)return "—";
-        return (value.signum()<0?"-":"")+"€"+value.abs().setScale(2,RoundingMode.HALF_UP).toPlainString();
+        var fmt=NumberFormat.getNumberInstance(Locale.forLanguageTag("en-IE"));
+        fmt.setMinimumFractionDigits(2);fmt.setMaximumFractionDigits(2);fmt.setRoundingMode(RoundingMode.HALF_UP);
+        return (value.signum()<0?"-":"")+"€"+fmt.format(value.abs());
+    }
+    static Metric metric(BigDecimal current,BigDecimal prior){
+        BigDecimal delta=current==null||prior==null?null:current.subtract(prior);
+        int sign=delta==null?0:delta.signum();
+        // Compare against the magnitude of the baseline so percentage direction agrees with the euro variance.
+        BigDecimal pct=delta==null||prior.signum()==0?null:delta.multiply(BigDecimal.valueOf(100)).divide(prior.abs(),2,RoundingMode.HALF_UP);
+        return new Metric(money(current),money(prior),(sign>0?"+":"")+money(delta),
+            pct==null?"—":(sign>0?"+":sign<0?"-":"")+pct.abs().toPlainString()+"%",
+            sign>0?"positive":sign<0?"negative":"neutral");
     }
     private static String title(String key){
         return switch(key==null?"":key.toUpperCase(Locale.ROOT)){
-            case "OPENING" -> "Opening";
-            case "CLOSING" -> "Closing";
-            case "KITCHEN" -> "Kitchen";
-            case "DAILY","MANAGER","DAILY_MANAGER" -> "Daily manager";
+            case "OPENING" -> "Opening";case "CLOSING" -> "Closing";case "KITCHEN" -> "Kitchen";
             default -> key==null?"Other":key.replace('_',' ');
         };
     }
 
+    static byte[] create(Snapshot data){
+        try(PDDocument doc=new PDDocument();ByteArrayOutputStream out=new ByteArrayOutputStream()){
+            var p=present(data);
+            var pages=new Pages(doc,data.report().locationName(),data.report().date(),p);
+            pages.render();
+            pages.close();doc.save(out);
+            if(out.size()>1_500_000)throw new ResponseStatusException(HttpStatus.CONFLICT,"El PDF supera el tamaño permitido. Revisa las notas antes de enviar.");
+            return out.toByteArray();
+        }catch(IOException ex){throw new IllegalStateException("Cannot create report PDF",ex);}
+    }
+
+    private record Line(String value,float size,float leading,boolean bold,Color color){}
+    private record Row(List<Line> lines,String chip){}
+    private record Card(String number,String title,List<Line> subtitle,List<Row> rows,Float progress){}
+    private static class Cursor {
+        final List<Card> cards;int card,row,line;
+        Cursor(List<Card> cards){this.cards=cards;}
+        boolean done(){return card>=cards.size();}
+    }
+    private record Fragment(Row row,int from,int to){}
     private static class Pages {
+        private static final float M=28,W=539,GAP=10,LEFT=298,RIGHT=W-LEFT-GAP,BOTTOM=48;
         private final PDDocument doc;
-        private final String location,state;
+        private final String location;
         private final LocalDate day;
+        private final Presentation p;
         private final PDFont normal=new PDType1Font(Standard14Fonts.FontName.HELVETICA);
         private final PDFont bold=new PDType1Font(Standard14Fonts.FontName.HELVETICA_BOLD);
         private PDPageContentStream stream;
-        private float y;
         private int page;
         private boolean fallback;
-        Pages(PDDocument d,String location,LocalDate day,String state)throws IOException{
-            this.doc=d;this.location=location;this.day=day;this.state=state;nextPage();
+        Pages(PDDocument d,String location,LocalDate day,Presentation p){
+            this.doc=d;this.location=location;this.day=day;this.p=p;
         }
         void close()throws IOException{if(stream!=null)stream.close();}
-        void nextPage()throws IOException{
+        float nextPage()throws IOException{
             close();PDPage sheet=new PDPage(PDRectangle.A4);doc.addPage(sheet);page++;
             stream=new PDPageContentStream(doc,sheet);
-            var brand=wrap(location,15,486,bold);float top=806,height=48+brand.size()*18;
-            stream.setNonStrokingColor(GREEN);stream.addRect(36,top-height,523,height);stream.fill();
-            text("Managers Notes | "+label(day),48,top-18,14,bold,Color.WHITE);
-            float at=top-38;for(String line:brand){text(line,48,at,15,bold,Color.WHITE);at-=18;}
-            text(state.equals("FINALIZED")?"FINALIZED":"DRAFT • NOT FINAL",48,at+1,9,bold,Color.WHITE);
-            y=top-height-22;
-            text("BarStock   •   "+label(day)+"   •   Page "+page,36,28,8,normal,MUTED);
+            fill(0,0,595.3f,842,BG);
+            fill(0,838,595.3f,4,TEAL);
+            float top=812;
+            text("BARSTOCK / DAILY OPERATIONS",M,top,18,bold,INK);
+            text("MANAGERS NOTES",M,top-23,10,bold,GREEN);
+            float at=top-45;
+            for(String line:wrap(location,16,312,bold)){text(line,M,at,16,bold,INK);at-=18;}
+            boolean finalReport="FINALIZED".equals(p.state());
+            chip(finalReport?"FINALIZED":"DRAFT - NOT FINAL",M,at-2,finalReport?LIGHT:AMBER_LIGHT,finalReport?GREEN:AMBER,8.5f);
+            float bx=366;
+            badge("BUSINESS DATE",label(day),bx,top+9,201,30);
+            badge("LAST UPDATE",p.updated(),bx,top-27,201,30);
+            Color fg="FINAL".equals(p.toastState())?GREEN:"PROVISIONAL".equals(p.toastState())?AMBER:MUTED;
+            Color bg="FINAL".equals(p.toastState())?LIGHT:"PROVISIONAL".equals(p.toastState())?AMBER_LIGHT:NEUTRAL;
+            chip("TOAST: "+p.toastState(),bx,top-77,bg,fg,8.5f);
+            float y=Math.min(at-24,top-92);
+            text("BarStock  •  "+label(day),M,25,8,normal,MUTED);
+            String footer="Page "+page;
+            text(footer,M+W-width(footer,8,normal),25,8,normal,MUTED);
+            rule(M,M+W,39);
+            return y;
         }
-        void ensure(float height)throws IOException{if(y-height<48)nextPage();}
+        void render()throws IOException{
+            float y=nextPage();y=kpis(y);
+            var notes=notesCards(LEFT);
+            var checks=closingCard(RIGHT);
+            var left=new Cursor(notes);var right=new Cursor(List.of(checks));
+            while(!left.done()||!right.done()){
+                String before=left.card+":"+left.row+":"+left.line+"|"+right.card+":"+right.row+":"+right.line;
+                flow(left,M,LEFT,y);
+                flow(right,M+LEFT+GAP,RIGHT,y);
+                if(left.done()&&right.done())break;
+                String after=left.card+":"+left.row+":"+left.line+"|"+right.card+":"+right.row+":"+right.line;
+                // Fresh pages always have capacity. A guard prevents runaway blank pages on malformed historical content.
+                if(page>1&&before.equals(after))throw new IOException("Report card cannot fit a page");
+                y=nextPage();
+            }
+            if(fallback){
+                String notice="Unsupported glyphs are printed as [U+codepoint] to preserve their identity.";
+                // A fixed footer notice is printed only once and never overlaps the dynamic cards.
+                text(notice,M,14,7,normal,MUTED);
+            }
+        }
+        float kpis(float top)throws IOException{
+            float width=(W-2*GAP)/3, h=151;
+            var diagnosticLines=new ArrayList<Line>();
+            for(String s:p.diagnostics())diagnosticLines.addAll(lines(s,8,10,false,MUTED,width-22));
+            h=Math.max(h,55+height(diagnosticLines)+12);
+            metricCard("TOTAL SALES","Total variance",p.total(),M,top,width,h);
+            metricCard("FOOD SALES","Food variance",p.food(),M+width+GAP,top,width,h);
+            float x=M+2*(width+GAP);
+            rounded(x,top-h,width,h,9,Color.WHITE,LINE);
+            text("CHECKS PENDING",x+11,top-19,9,bold,MUTED);
+            amount(p.pending(),x+11,top-43,width-22,22,INK);
+            float yy=top-61;for(Line l:diagnosticLines){text(l.value(),x+11,yy,l.size(),normal,l.color());yy-=l.leading();}
+            return top-h-12;
+        }
+        void metricCard(String title,String variance,Metric m,float x,float top,float w,float h)throws IOException{
+            rounded(x,top-h,w,h,9,Color.WHITE,LINE);
+            text(title,x+11,top-19,9,bold,MUTED);
+            amount(m.current(),x+11,top-43,w-22,22,INK);
+            text("Prior • "+p.priorDate(),x+11,top-60,8,normal,MUTED);
+            amount(m.prior(),x+11,top-77,w-22,13,INK);
+            var tones=color(m.tone());float bottom=top-h+11;
+            rounded(x+10,bottom,w-20,48,6,tones[1],null);
+            text(variance,x+17,bottom+34,8,bold,tones[0]);
+            amount(m.delta(),x+17,bottom+17,w-34,14,tones[0]);
+            // Percentage gets its own line so even very large exact money values remain legible.
+            amount(m.percent(),x+17,bottom+5,w-34,8.5f,tones[0]);
+        }
+        private Color[] color(String tone){
+            return switch(tone){case "positive" -> new Color[]{GREEN,LIGHT};case "negative" -> new Color[]{RED,RED_LIGHT};default -> new Color[]{INK,NEUTRAL};};
+        }
+        void amount(String value,float x,float y,float max,float desired,Color c)throws IOException{
+            // Separate the Euro glyph from following digits to avoid Standard14 glyph-bearing collisions in viewers.
+            String s=safe(value.replace("€","€ "),bold);float size=Math.min(desired,max/Math.max(1,width(s,1,bold)));
+            text(s,x,y,size,bold,c);
+        }
+        void badge(String name,String value,float x,float top,float w,float h)throws IOException{
+            rounded(x,top-h,w,h,6,Color.WHITE,LINE);
+            text(name,x+9,top-10,7,bold,MUTED);text(value,x+9,top-23,10,bold,INK);
+        }
+        List<Card> notesCards(float width)throws IOException{
+            List<Card> cards=new ArrayList<>();int n=2;
+            for(Section s:p.sections()){
+                var subtitle=lines("Responsible: "+s.responsible(),9,12,false,MUTED,width-24);
+                List<Row> rows=new ArrayList<>();
+                if(s.notes().isEmpty())rows.add(new Row(lines("No notes recorded.",9.5f,13,false,MUTED,width-24),null));
+                for(Note note:s.notes()){
+                    var ls=new ArrayList<>(lines(note.text(),10,13,false,INK,width-24));
+                    ls.addAll(lines(note.attribution(),8,11,false,MUTED,width-24));
+                    rows.add(new Row(ls,null));
+                }
+                cards.add(new Card(String.format(Locale.ROOT,"%02d",n++),s.title(),subtitle,rows,null));
+            }
+            return cards;
+        }
+        Card closingCard(float width)throws IOException{
+            int total=p.closing().size(),done=(int)p.closing().stream().filter(Task::completed).count();
+            int percent=total==0?0:Math.round(100f*done/total);
+            var sub=lines(done+" of "+total+" completed • "+percent+"%",9,12,true,MUTED,width-24);
+            List<Row> rows=new ArrayList<>();int n=1;
+            for(Task task:p.closing()){
+                var ls=new ArrayList<>(lines(n+++". "+task.label(),9,12,true,INK,width-85));
+                if(task.completed())ls.addAll(lines(task.attribution(),7.7f,10,false,MUTED,width-24));
+                rows.add(new Row(ls,task.completed()?"COMPLETE":"PENDING"));
+            }
+            if(rows.isEmpty())rows.add(new Row(lines("No closing tasks recorded.",9,12,false,MUTED,width-24),null));
+            if(!"—".equals(p.finalized()))rows.add(new Row(lines("Finalized: "+p.finalized(),8,10,false,MUTED,width-24),null));
+            return new Card("05","Closing Check List",sub,rows,total==0?0f:done/(float)total);
+        }
+        // Each column progresses independently. A card is rendered only with at least one row line;
+        // whole ordinary rows move together, while an unusually long note can continue with its title.
+        void flow(Cursor c,float x,float w,float top)throws IOException{
+            float y=top;
+            while(!c.done()){
+                Card card=c.cards.get(c.card);boolean continuation=c.row>0||c.line>0;
+                float head=33+height(card.subtitle())+(card.progress()!=null?14:0), available=y-BOTTOM-head-12;
+                if(available<15)break;
+                List<Fragment> fragments=new ArrayList<>();
+                float used=0;int row=c.row,line=c.line;
+                while(row<card.rows().size()){
+                    Row r=card.rows().get(row);float rest=height(r.lines().subList(line,r.lines().size()))+7;
+                    float room=available-used;
+                    // If the whole row fits on a subsequent fresh page, preserve it as a block.
+                    if(rest>room&&rest<500&&page==1&&fragments.isEmpty())break;
+                    if(rest>room&&rest<500&&!fragments.isEmpty())break;
+                    int from=line;
+                    while(line<r.lines().size()&&used+r.lines().get(line).leading()+7<=available){used+=r.lines().get(line).leading();line++;}
+                    if(from==line)break;
+                    fragments.add(new Fragment(r,from,line));used+=7;
+                    if(line==r.lines().size()){row++;line=0;}else break;
+                }
+                if(fragments.isEmpty())break;
+                float h=head+used+12;
+                rounded(x,y-h,w,h,8,Color.WHITE,LINE);
+                float at=y-20;
+                if(!card.number().isEmpty()){
+                    chip(card.number(),x+11,at-4,LIGHT,GREEN,9);
+                    text(card.title()+(continuation?" (continued)":""),x+39,at,12,bold,INK);
+                }else text(card.title(),x+12,at,12,bold,INK);
+                at-=18;
+                for(Line l:card.subtitle()){text(l.value(),x+12,at,l.size(),l.bold()?bold:normal,l.color());at-=l.leading();}
+                if(card.progress()!=null){
+                    rounded(x+12,at-3,w-24,6,3,NEUTRAL,null);
+                    if(card.progress()>0)rounded(x+12,at-3,(w-24)*card.progress(),6,3,TEAL,null);
+                    at-=14;
+                }
+                for(Fragment f:fragments){
+                    if(f.from()==0&&f.row().chip()!=null){
+                        boolean done="COMPLETE".equals(f.row().chip());String status=f.row().chip();
+                        float cw=width(status,7,bold)+12;
+                        chip(status,x+w-12-cw,at-4,done?LIGHT:AMBER_LIGHT,done?GREEN:AMBER,7);
+                    }
+                    for(int i=f.from();i<f.to();i++){
+                        Line l=f.row().lines().get(i);text(l.value(),x+12,at,l.size(),l.bold()?bold:normal,l.color());at-=l.leading();
+                    }
+                    at-=7;
+                    if(f!=fragments.get(fragments.size()-1))rule(x+12,x+w-12,at+12);
+                }
+                c.row=row;c.line=line;y-=h+10;
+                if(row==card.rows().size()){c.card++;c.row=0;c.line=0;}else break;
+            }
+        }
+        private float height(List<Line> lines){float h=0;for(Line l:lines)h+=l.leading();return h;}
+        List<Line> lines(String s,float size,float leading,boolean strong,Color color,float w)throws IOException{
+            return wrap(s,size,w,strong?bold:normal).stream().map(l->new Line(l,size,leading,strong,color)).toList();
+        }
+        void fill(float x,float y,float w,float h,Color c)throws IOException{
+            stream.setNonStrokingColor(c);stream.addRect(x,y,w,h);stream.fill();
+        }
+        void rounded(float x,float y,float w,float h,float r,Color fill,Color stroke)throws IOException{
+            r=Math.min(r,Math.min(w,h)/2);float k=r*.55228475f;
+            stream.setNonStrokingColor(fill);if(stroke!=null){stream.setStrokingColor(stroke);stream.setLineWidth(.65f);}
+            stream.moveTo(x+r,y);stream.lineTo(x+w-r,y);stream.curveTo(x+w-r+k,y,x+w,y+r-k,x+w,y+r);
+            stream.lineTo(x+w,y+h-r);stream.curveTo(x+w,y+h-r+k,x+w-r+k,y+h,x+w-r,y+h);
+            stream.lineTo(x+r,y+h);stream.curveTo(x+r-k,y+h,x,y+h-r+k,x,y+h-r);
+            stream.lineTo(x,y+r);stream.curveTo(x,y+r-k,x+r-k,y,x+r,y);stream.closePath();
+            if(stroke==null)stream.fill();else stream.fillAndStroke();
+        }
+        void chip(String value,float x,float y,Color bg,Color fg,float size)throws IOException{
+            rounded(x,y,width(value,size,bold)+12,size+8,5,bg,null);text(value,x+6,y+4,size,bold,fg);
+        }
+        void rule(float left,float right,float at)throws IOException{
+            stream.setStrokingColor(LINE);stream.setLineWidth(.6f);stream.moveTo(left,at);stream.lineTo(right,at);stream.stroke();
+        }
         void text(String value,float x,float y,float size,PDFont font,Color color)throws IOException{
             stream.setNonStrokingColor(color);stream.beginText();stream.setFont(font,size);
             stream.newLineAtOffset(x,y);stream.showText(safe(value,font));stream.endText();
         }
-        // Standard14 fonts are self-contained in server images. Show unsupported glyphs explicitly;
-        // never silently drop an employee name or fail emailing an immutable finalized report.
+        // Standard14 fonts are self-contained. Unsupported glyphs stay visible as codepoints.
         String safe(String value,PDFont font)throws IOException{
             StringBuilder b=new StringBuilder();for(int i=0;i<value.length();){
                 int cp=value.codePointAt(i);i+=Character.charCount(cp);
@@ -142,42 +326,23 @@ final class ManagersNoteDocuments {
         }
         float width(String s,float size,PDFont font)throws IOException{return font.getStringWidth(s)*size/1000f;}
         List<String> wrap(String value,float size,float max,PDFont font)throws IOException{
-            var lines=new ArrayList<String>();
+            var output=new ArrayList<String>();
             for(String raw:shown(value).split("\\R",-1)){
-                String safe=safe(raw,font);if(safe.isEmpty()){lines.add("");continue;}
+                String safe=safe(raw,font);if(safe.isEmpty()){output.add("");continue;}
                 StringBuilder line=new StringBuilder();int lastSpace=-1;
                 for(int offset=0;offset<safe.length();){
                     int cp=safe.codePointAt(offset);String c=new String(Character.toChars(cp));offset+=Character.charCount(cp);
                     if(line.length()>0&&width(line+c,size,font)>max){
-                        if(lastSpace>0){lines.add(line.substring(0,lastSpace));String rest=line.substring(lastSpace+1);line.setLength(0);line.append(rest);}
-                        else {lines.add(line.toString());line.setLength(0);}
+                        if(lastSpace>0){output.add(line.substring(0,lastSpace));String rest=line.substring(lastSpace+1);line.setLength(0);line.append(rest);}
+                        else {output.add(line.toString());line.setLength(0);}
                         lastSpace=line.lastIndexOf(" ");
                     }
                     if(c.equals(" "))lastSpace=line.length();
                     line.append(c);
                 }
-                lines.add(line.toString());
+                output.add(line.toString());
             }
-            return lines;
-        }
-        void lines(String value,float size,float leading,PDFont font,Color color)throws IOException{
-            for(String line:wrap(value,size,523,font)){ensure(leading+3);text(line,36,y,size,font,color);y-=leading;}
-        }
-        void paragraph(String value)throws IOException{lines(value,10,14,normal,INK);y-=4;}
-        void small(String value)throws IOException{lines(value,9,13,normal,MUTED);y-=8;}
-        void heading(String value)throws IOException{
-            ensure(50);stream.setNonStrokingColor(LIGHT);stream.addRect(36,y-7,523,22);stream.fill();
-            text(value,44,y,12,bold,GREEN);y-=28;
-        }
-        void salesRow(String kind,String current,String last,boolean header)throws IOException{
-            float[] positions={44,230,392};var cells=List.of(kind,current,last);
-            var font=header?bold:normal;var columns=new ArrayList<List<String>>();int max=1;
-            for(int i=0;i<cells.size();i++){var list=wrap(cells.get(i),10,(i==0?180:158),font);columns.add(list);max=Math.max(max,list.size());}
-            float height=max*14+12;ensure(height);
-            if(header){stream.setNonStrokingColor(LIGHT);stream.addRect(36,y+8-height,523,height);stream.fill();}
-            for(int i=0;i<3;i++){for(int row=0;row<columns.get(i).size();row++)
-                text(columns.get(i).get(row),positions[i],y-row*14,10,font,header?GREEN:INK);}
-            stream.setStrokingColor(DIVIDER);stream.moveTo(36,y-height+8);stream.lineTo(559,y-height+8);stream.stroke();y-=height;
+            return output;
         }
     }
 }

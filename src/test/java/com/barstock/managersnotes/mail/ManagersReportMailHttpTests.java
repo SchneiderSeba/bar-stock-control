@@ -17,12 +17,23 @@ class ManagersReportMailHttpTests {
     @Test void separateExplicitEnableAndPrivateSyntheticHttpContract()throws Exception{
         String token="synthetic-report-token-for-local-test",receipt="12345678-7000-4000-8000-000000000001";
         var server=HttpServer.create(new InetSocketAddress("127.0.0.1",0),0);
+        var modern=new AtomicBoolean();
         var sends=new AtomicInteger();var body=new AtomicReference<String>();var lookup=new AtomicReference<String>();var auth=new AtomicReference<String>();
-        server.createContext("/report-status",exchange->{byte[] payload="{\"code\":\"ready\"}".getBytes(StandardCharsets.UTF_8);
+        server.createContext("/report-status",exchange->{byte[] payload=(modern.get()?"{\"code\":\"ready\",\"reportTemplate\":3}":"{\"code\":\"ready\"}").getBytes(StandardCharsets.UTF_8);
             exchange.sendResponseHeaders(200,payload.length);try(var out=exchange.getResponseBody()){out.write(payload);}});
         server.createContext("/send-managers-report",exchange->{
             sends.incrementAndGet();auth.set(exchange.getRequestHeaders().getFirst("Authorization"));
             body.set(new String(exchange.getRequestBody().readAllBytes(),StandardCharsets.UTF_8));
+            byte[] payload=("{\"code\":\"accepted\",\"attempted\":true,\"messageId\":\""+receipt+"\"}").getBytes(StandardCharsets.UTF_8);
+            exchange.sendResponseHeaders(200,payload.length);try(var out=exchange.getResponseBody()){out.write(payload);}
+        });
+        server.createContext("/send-managers-report-v3",exchange->{
+            if(!modern.get()){
+                byte[] rejection="{\"code\":\"not_found\",\"attempted\":false}".getBytes(StandardCharsets.UTF_8);
+                exchange.sendResponseHeaders(404,rejection.length);try(var out=exchange.getResponseBody()){out.write(rejection);}
+                return;
+            }
+            sends.incrementAndGet();body.set(new String(exchange.getRequestBody().readAllBytes(),StandardCharsets.UTF_8));
             byte[] payload=("{\"code\":\"accepted\",\"attempted\":true,\"messageId\":\""+receipt+"\"}").getBytes(StandardCharsets.UTF_8);
             exchange.sendResponseHeaders(200,payload.length);try(var out=exchange.getResponseBody()){out.write(payload);}
         });
@@ -47,6 +58,14 @@ class ManagersReportMailHttpTests {
             assertEquals("Synthetic",request.path("location").asText());assertEquals(day.toString(),request.path("date").asText());
             assertArrayEquals(pdf,Base64.getDecoder().decode(request.path("pdf").asText()));
             assertFalse(request.has("html"));assertFalse(request.has("subject"));assertFalse(request.has("csv"));
+            assertNotNull(client.reportAvailabilityReasonV3());
+            var oldRoute=assertThrows(OrderMail.SendFailure.class,()->client.sendManagersReportV3(ref,"doc@example.invalid","Synthetic",day,pdf,java.util.Map.of("state","FINALIZED")));
+            assertTrue(oldRoute.notAttempted());assertEquals(1,sends.get());
+            modern.set(true);assertNull(client.reportAvailabilityReasonV3());
+            assertEquals(receipt,client.sendManagersReportV3(ref,"doc@example.invalid","Synthetic",day,pdf,java.util.Map.of("state","FINALIZED")));
+            var v3=json.readTree(body.get());assertEquals("FINALIZED",v3.path("report").path("state").asText());
+            assertFalse(v3.has("html"));assertArrayEquals(pdf,Base64.getDecoder().decode(v3.path("pdf").asText()));
+
             String subject=ManagersNoteDocuments.subject("Synthetic",day,ref);
             assertEquals(DeliveryStatus.DELIVERED,client.lookupManagersReport(receipt,"doc@example.invalid",subject));
             var checked=json.readTree(lookup.get());assertEquals(receipt,checked.path("messageId").asText());assertEquals(subject,checked.path("subject").asText());

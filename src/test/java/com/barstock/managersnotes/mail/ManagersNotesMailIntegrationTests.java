@@ -108,10 +108,12 @@ class ManagersNotesMailIntegrationTests {
     record OldReport(Long id,Long locationId,String locationName,LocalDate date,long revision,String state,
                      List<ManagersNoteView.SectionView> sections,List<OldCheck> checklist,String finalizedBy,Instant finalizedAt){}
     record OldSnapshot(OldReport report,ManagersNoteDocuments.Sales sales){}
-    @Test void oldFinalizedReportRetainsExactFingerprintAndArchivedPdf()throws Exception{
+    @org.junit.jupiter.params.ParameterizedTest @org.junit.jupiter.params.provider.ValueSource(ints={1,2})
+    void oldFinalizedReportRetainsExactFingerprintAndArchivedPdf(int version)throws Exception{
         long loc=location();String base=base(loc);LocalDate date=calendar.today().minusDays(1);
         var blank=json.readTree(mvc.perform(get(base)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         var content=json.createObjectNode();content.set("sections",blank.path("sections"));content.set("checklist",blank.path("checklist"));
+        ((ObjectNode)content.path("checklist").get(13)).put("label","Cash dated, bagged and initialed");
         ((ObjectNode)content.path("checklist").get(8)).put("completed",true).put("author","Historical Actor").put("initials","HA").put("completedAt","2026-01-01T10:00:00Z");
         var row=new ManagersNote(loc,"Synthetic Venue & Cafe",date,content.toString());row.edit(content.toString());row.finalizeReport("Historical Finalizer",Instant.parse("2026-01-01T11:00:00Z"));reports.saveAndFlush(row);
         var report=json.readValue(mvc.perform(get(base)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(),ManagersNoteView.class);
@@ -121,11 +123,38 @@ class ManagersNotesMailIntegrationTests {
         byte[] oldJson=json.writeValueAsBytes(new OldSnapshot(oldReport,sale));
         var newSnapshot=new ManagersNoteDocuments.Snapshot(report,sale);
         assertArrayEquals(oldJson,json.writeValueAsBytes(newSnapshot),"Historical JSON bytes must not change after adding optional fields");
-        String hash=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(oldJson));
-        var existing=ManagersNoteDocuments.create(newSnapshot);String text=text(existing);
+        var digest=MessageDigest.getInstance("SHA-256");
+        if(version==2)digest.update("managers-pdf-v2:".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+        String hash=HexFormat.of().formatHex(digest.digest(oldJson));
+        // Before storing the V1 archive, an obsolete pre-release confirmation must fail closed.
+        assertNotEquals(hash,panel(base).path("fingerprint").asText());
+        mvc.perform(get(base+"/mail/pdf").param("fingerprint",hash)).andExpect(status().isConflict());
+        // Simulate actual previously archived bytes, including a section no longer printed by V2.
+        byte[] existing;
+        try(var oldPdf=new org.apache.pdfbox.pdmodel.PDDocument();var out=new java.io.ByteArrayOutputStream()){
+            var oldPage=new org.apache.pdfbox.pdmodel.PDPage();oldPdf.addPage(oldPage);
+            try(var stream=new org.apache.pdfbox.pdmodel.PDPageContentStream(oldPdf,oldPage)){
+                stream.beginText();stream.setFont(new org.apache.pdfbox.pdmodel.font.PDType1Font(org.apache.pdfbox.pdmodel.font.Standard14Fonts.FontName.HELVETICA),12);
+                stream.newLineAtOffset(36,750);stream.showText(version==1?"Daily manager checklist":"V2 Closing checklist");stream.newLineAtOffset(0,-20);
+                stream.showText("Cash dated, bagged and initialed");stream.newLineAtOffset(0,-20);stream.showText("Initials: HA | Historical Actor");stream.endText();
+            }
+            oldPdf.save(out);existing=out.toByteArray();
+        }
+        String text=text(existing);
         assertTrue(text.contains("Initials: HA"));assertTrue(text.contains("Historical Actor"));assertFalse(text.contains("Recorded by:"));
+        assertTrue(text.contains("Cash dated, bagged and initialed"));
         documents.saveAndFlush(new ManagerNoteMailDocument(report.id(),loc,report.locationName(),date,report.revision(),hash,existing,Instant.now()));
         assertEquals(hash,panel(base).path("fingerprint").asText());assertArrayEquals(existing,pdf(base,hash));
+        assertTrue(text(pdf(base,hash)).contains(version==1?"Daily manager checklist":"V2 Closing checklist"));
+        recipients(base,0,A);var legacy=panel(base);
+        String receipt=UUID.randomUUID().toString();
+        when(mail.sendManagersReport(anyString(),eq(A),anyString(),any(),any())).thenReturn(receipt);
+        var sent=send(base,confirm(legacy,A));assertEquals("SENT",sent.path("status").asText());
+        var pdfCapture=ArgumentCaptor.forClass(byte[].class);
+        verify(mail).sendManagersReport(anyString(),eq(A),anyString(),any(),pdfCapture.capture());
+        assertArrayEquals(existing,pdfCapture.getValue());
+        verify(mail,never()).sendManagersReportV3(anyString(),anyString(),anyString(),any(),any(),any());
+
     }
 
     @Test void finalReportOnlyExactRecipientAndSnapshotAndOncePerRecipient()throws Exception{
@@ -134,6 +163,8 @@ class ManagersNotesMailIntegrationTests {
         String draftText=text(pdf(base,before.path("fingerprint").asText()));
         assertTrue(draftText.contains("DRAFT"));assertTrue(draftText.contains("PROVISIONAL"));
         assertTrue(draftText.contains("Synthetic Venue & Cafe"));assertTrue(draftText.contains("Opening"));assertTrue(draftText.contains("Tills counted"));
+        assertFalse(draftText.contains("Opening walk"));assertFalse(draftText.contains("Daily Manager Tasks"));
+        assertTrue(draftText.contains("Aprobation of Daily Hs"));
         assertTrue(draftText.contains("Initials: SCM"));assertTrue(draftText.contains("Synthetic Checklist Manager"));assertTrue(draftText.contains("Recorded by:"));assertTrue(draftText.contains("100.01"));assertTrue(draftText.contains("250.00"));
         mvc.perform(post(base+"/mail/send").with(csrf()).contentType(MediaType.APPLICATION_JSON).content(confirm(before,A).toString())).andExpect(status().isConflict());
         finalizeReport(base,draft);
@@ -145,14 +176,19 @@ class ManagersNotesMailIntegrationTests {
             .content(confirm(active,"other@example.invalid").toString())).andExpect(status().isConflict());
         mvc.perform(post(base+"/mail/send").with(csrf()).contentType(MediaType.APPLICATION_JSON)
             .content(confirm(active,A).put("confirmed",false).toString())).andExpect(status().isBadRequest());
-        verify(mail,never()).sendManagersReport(anyString(),anyString(),anyString(),any(),any());
+        verify(mail,never()).sendManagersReportV3(anyString(),anyString(),anyString(),any(),any(),any());
         String firstReceipt=UUID.randomUUID().toString(),secondReceipt=UUID.randomUUID().toString();
-        when(mail.sendManagersReport(anyString(),anyString(),anyString(),any(),any())).thenReturn(firstReceipt,secondReceipt);
+        when(mail.sendManagersReportV3(anyString(),anyString(),anyString(),any(),any(),any())).thenReturn(firstReceipt,secondReceipt);
         var first=send(base,confirm(active,A));assertEquals("SENT",first.path("status").asText());
         assertEquals(first.path("id"),send(base,confirm(active,A)).path("id"));
         var second=send(base,confirm(active,B));assertEquals("SENT",second.path("status").asText());assertNotEquals(first.path("id"),second.path("id"));
         var captured=ArgumentCaptor.forClass(byte[].class);
-        verify(mail,times(2)).sendManagersReport(anyString(),anyString(),eq("Synthetic Venue & Cafe"),any(),captured.capture());
+        var presentation=ArgumentCaptor.forClass(ManagersNoteDocuments.Presentation.class);
+        verify(mail,times(2)).sendManagersReportV3(anyString(),anyString(),eq("Synthetic Venue & Cafe"),any(),captured.capture(),presentation.capture());
+        assertEquals(presentation.getAllValues().get(0),presentation.getAllValues().get(1));
+        assertEquals("+€10.02",presentation.getValue().total().delta());
+        assertEquals(6,presentation.getValue().closing().size());
+        assertEquals("Tills counted",presentation.getValue().closing().get(0).label());
         byte[] delivered=captured.getAllValues().get(0);
         assertArrayEquals(delivered,captured.getAllValues().get(1));assertArrayEquals(delivered,pdf(base,active.path("fingerprint").asText()));
         assertEquals(preview,text(delivered));
@@ -178,28 +214,28 @@ class ManagersNotesMailIntegrationTests {
             .content(confirm(panel(base),B).toString())).andExpect(status().isForbidden());
         mvc.perform(post(base+"/mail/send").header("X-BarStock-Workspace","demo").with(csrf()).contentType(MediaType.APPLICATION_JSON)
             .content(confirm(panel(base),B).toString())).andExpect(status().isForbidden());
-        verify(mail,never()).sendManagersReport(anyString(),anyString(),anyString(),any(),any());
+        verify(mail,never()).sendManagersReportV3(anyString(),anyString(),anyString(),any(),any(),any());
     }
 
     @Test void onlyKnownPreProviderFailureCanRetryAndUncertainClaimNeverResends()throws Exception{
         String base=base(location());finalizeReport(base,draft(base));recipients(base,0,A,B);var panel=panel(base);
         String receipt=UUID.randomUUID().toString();
-        when(mail.sendManagersReport(anyString(),eq(A),anyString(),any(),any()))
+        when(mail.sendManagersReportV3(anyString(),eq(A),anyString(),any(),any(),any()))
             .thenThrow(new OrderMail.SendFailure("busy",true)).thenReturn(receipt);
-        when(mail.sendManagersReport(anyString(),eq(B),anyString(),any(),any()))
+        when(mail.sendManagersReportV3(anyString(),eq(B),anyString(),any(),any(),any()))
             .thenThrow(new OrderMail.SendFailure("provider_uncertain",false));
         var failed=send(base,confirm(panel,A));assertEquals("READY",failed.path("status").asText());
         var retried=send(base,confirm(panel,A));assertEquals("SENT",retried.path("status").asText());assertEquals(failed.path("id"),retried.path("id"));
         var uncertain=send(base,confirm(panel,B));assertEquals("UNCERTAIN",uncertain.path("status").asText());
         assertEquals(uncertain.path("id"),send(base,confirm(panel,B)).path("id"));
-        verify(mail,times(2)).sendManagersReport(eq(retried.path("id").asText()),eq(A),anyString(),any(),any());
-        verify(mail,times(1)).sendManagersReport(eq(uncertain.path("id").asText()),eq(B),anyString(),any(),any());
+        verify(mail,times(2)).sendManagersReportV3(eq(retried.path("id").asText()),eq(A),anyString(),any(),any(),any());
+        verify(mail,times(1)).sendManagersReportV3(eq(uncertain.path("id").asText()),eq(B),anyString(),any(),any(),any());
     }
 
     @Test void parallelRequestObservesCommittedClaimAndNeverCallsProviderAgain()throws Exception{
         String base=base(location());finalizeReport(base,draft(base));recipients(base,0,A);var body=confirm(panel(base),A);
         CountDownLatch entered=new CountDownLatch(1),release=new CountDownLatch(1);
-        when(mail.sendManagersReport(anyString(),eq(A),anyString(),any(),any())).thenAnswer(call->{
+        when(mail.sendManagersReportV3(anyString(),eq(A),anyString(),any(),any(),any())).thenAnswer(call->{
             entered.countDown();assertTrue(release.await(10,TimeUnit.SECONDS));return UUID.randomUUID().toString();
         });
         var executor=Executors.newSingleThreadExecutor();
@@ -208,7 +244,7 @@ class ManagersNotesMailIntegrationTests {
                 .with(csrf()).contentType(MediaType.APPLICATION_JSON).content(body.toString())).andExpect(status().isOk()).andReturn().getResponse().getContentAsString()));
             assertTrue(entered.await(10,TimeUnit.SECONDS));var duplicate=send(base,body);assertEquals("SENDING",duplicate.path("status").asText());
             release.countDown();assertEquals("SENT",first.get(10,TimeUnit.SECONDS).path("status").asText());
-            verify(mail,times(1)).sendManagersReport(eq(duplicate.path("id").asText()),eq(A),anyString(),any(),any());
+            verify(mail,times(1)).sendManagersReportV3(eq(duplicate.path("id").asText()),eq(A),anyString(),any(),any(),any());
         }finally{release.countDown();executor.shutdownNow();}
     }
 }

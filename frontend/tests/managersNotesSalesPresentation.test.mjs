@@ -8,3 +8,10 @@ test('absence is not zero; only final verified days enter weekly subtotal',()=>{
  assert.equal(formatSalesMoney(0),'€0.00')
  assert.equal(formatSalesDelta(2.5),'+€2.50')
 })
+
+test('variance preserves signed euro amounts and distinguishes missing from zero',()=>{
+ assert.equal(formatSalesDelta(25.75),'+€25.75')
+ assert.equal(formatSalesDelta(-10.75),'-€10.75')
+ assert.equal(formatSalesDelta(0),'€0.00')
+ assert.equal(formatSalesDelta(null),'—')
+})

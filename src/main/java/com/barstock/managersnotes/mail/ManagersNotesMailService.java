@@ -57,8 +57,8 @@ public class ManagersNotesMailService {
                         List<Delivery> deliveries){}
     public record Document(String filename,byte[] content){}
     public record Confirm(boolean confirmed,Long reportId,long reportRevision,long configRevision,String fingerprint,String recipient){}
-    private record SendPackage(String id,String recipient,String location,LocalDate date,byte[] pdf){}
-    private record Claim(SendPackage payload,Delivery known){}
+    private record SendPackage(String id,String recipient,String location,LocalDate date,byte[] pdf,Presentation presentation){}
+    private record Claim(SendPackage payload,Delivery known,boolean modern){}
     private record LookupClaim(String id,String receipt,String recipient,String subject,Instant attempt){}
 
     private static ResponseStatusException bad(String reason){return new ResponseStatusException(HttpStatus.BAD_REQUEST,reason);}
@@ -92,9 +92,25 @@ public class ManagersNotesMailService {
             v.priorDate()==null?date.minusWeeks(52):v.priorDate(),v.updatedAt(),v.pendingChecks(),v.carriedChecks(),
             v.missingChecks(),v.duplicateChecks(),v.historicalPending(),v.unknownCategories(),v.approvedEmpty(),v.approvedPriorEmpty()));
     }
-    private String fingerprint(Snapshot data){
-        try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(json.writeValueAsBytes(data)));}
-        catch(Exception ex){throw new IllegalStateException("Cannot hash Managers Notes snapshot",ex);}
+    private String versionedHash(Snapshot data,int version){
+        try{
+            byte[] snapshot=json.writeValueAsBytes(data);
+            var digest=MessageDigest.getInstance("SHA-256");
+            if(version==2)digest.update("managers-pdf-v2:".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            if(version==3)digest.update("managers-report-v3:".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest.digest(snapshot));
+        }catch(Exception ex){throw new IllegalStateException("Cannot hash Managers Notes snapshot",ex);}
+    }
+    private String fingerprint(Snapshot data,Optional<String> archivedHash){
+        // Archived v1/v2 hashes keep their exact attachment and legacy email body. New
+        // unclaimed reports version both rendering surfaces; old previews cannot authorize them.
+        if(archivedHash.isPresent()){
+            for(int version=1;version<=2;version++){
+                String old=versionedHash(data,version);
+                if(archivedHash.get().equals(old))return old;
+            }
+        }
+        return versionedHash(data,3);
     }
     private static boolean validRecipient(String value){
         return OrderMail.validEmail(value)&&value.substring(value.lastIndexOf('@')+1).contains(".")&&
@@ -122,8 +138,9 @@ public class ManagersNotesMailService {
     @Transactional(readOnly=true)
     public Panel get(Long locationId,LocalDate date){
         var data=snapshot(locationId,date);
-        var report=data.report();boolean manager=canManage();String hash=fingerprint(data);
+        var report=data.report();boolean manager=canManage();
         var saved=report.id()==null?Optional.<String>empty():docs.findHash(report.id());
+        String hash=fingerprint(data,saved);
         var config=manager?configs.findById(locationId):Optional.<ManagerNoteMailConfig>empty();
         List<String> recipients=config.map(ManagerNoteMailConfig::recipients).orElse(List.of());
         var history=manager&&report.id()!=null?deliveries.findAllByDocumentIdOrderByCreatedAtAscIdAsc(report.id())
@@ -162,10 +179,10 @@ public class ManagersNotesMailService {
     public Document document(Long location,LocalDate day,String expectedFingerprint){
         var data=snapshot(location,day);var report=data.report();
         if(report.id()==null)throw conflict("Guarda el informe antes de descargar el PDF.");
-        String hash=fingerprint(data);
+        var stored=docs.findById(report.id());
+        String hash=fingerprint(data,stored.map(ManagerNoteMailDocument::getContentHash));
         if(expectedFingerprint!=null&&!hash.equals(expectedFingerprint))
             throw conflict("El informe o las ventas cambiaron desde la vista previa.");
-        var stored=docs.findById(report.id());
         // After the first claim, download the exact immutable attachment whenever the data still match.
         byte[] content=stored.isPresent()&&stored.get().getContentHash().equals(hash)
             ?stored.get().content():create(data);
@@ -180,12 +197,12 @@ public class ManagersNotesMailService {
         var prior=tx.execute(status->{
             var data=snapshot(location,day);var report=data.report();requireIdentity(report.id(),report.revision(),input);
             var old=deliveries.findByDocumentIdAndRecipient(report.id(),input.recipient());
-            if(old.isPresent()&&old.get().getStatus()!=READY)return new Claim(null,view(old.get()));
+            if(old.isPresent()&&old.get().getStatus()!=READY)return new Claim(null,view(old.get()),false);
             validateSend(data,input);
-            return new Claim(null,null);
+            return new Claim(null,null,versionedHash(data,3).equals(input.fingerprint()));
         });
         if(prior.known()!=null)return prior.known();
-        String unavailable=mail.reportAvailabilityReason();
+        String unavailable=prior.modern()?mail.reportAvailabilityReasonV3():mail.reportAvailabilityReason();
         if(unavailable!=null)throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,unavailable);
 
         // Reserve the immutable document and delivery in a committed, tenant-scoped transaction before any network call.
@@ -193,10 +210,10 @@ public class ManagersNotesMailService {
             requireManage();requireActiveCompany();lockLocation(location);
             var data=snapshot(location,day);var report=data.report();requireIdentity(report.id(),report.revision(),input);
             var old=deliveries.findByDocumentIdAndRecipient(report.id(),input.recipient());
-            if(old.isPresent()&&old.get().getStatus()!=READY)return new Claim(null,view(old.get()));
+            if(old.isPresent()&&old.get().getStatus()!=READY)return new Claim(null,view(old.get()),false);
             validateSend(data,input);
             var document=docs.findById(report.id()).orElseGet(()->docs.saveAndFlush(new ManagerNoteMailDocument(
-                report.id(),report.locationId(),report.locationName(),report.date(),report.revision(),fingerprint(data),create(data),calendar.now())));
+                report.id(),report.locationId(),report.locationName(),report.date(),report.revision(),fingerprint(data,Optional.empty()),create(data),calendar.now())));
             ManagerNoteMailDelivery row;
             if(old.isPresent())row=deliveries.lockById(old.get().getId()).orElseThrow(ManagersNotesMailService::notFound);
             else {
@@ -205,15 +222,18 @@ public class ManagersNotesMailService {
                 String id=UUID.randomUUID().toString();
                 row=new ManagerNoteMailDelivery(id,report.id(),input.recipient(),subject(document.getLocationName(),day,id),calendar.now());
             }
-            if(row.getStatus()!=READY)return new Claim(null,view(row));
+            if(row.getStatus()!=READY)return new Claim(null,view(row),false);
             row.beginSend(actor,calendar.now());deliveries.saveAndFlush(row);
-            return new Claim(new SendPackage(row.getId(),row.getRecipient(),document.getLocationName(),document.getReportDate(),document.content()),null);
+            boolean modern=versionedHash(data,3).equals(document.getContentHash());
+            return new Claim(new SendPackage(row.getId(),row.getRecipient(),document.getLocationName(),document.getReportDate(),
+                document.content(),modern?present(data):null),null,modern);
         });
         if(claim.known()!=null)return claim.known();
         var p=claim.payload();
         String receipt=null,error=null;boolean safe=false;
         try{
-            receipt=mail.sendManagersReport(p.id(),p.recipient(),p.location(),p.date(),p.pdf());
+            receipt=p.presentation()==null?mail.sendManagersReport(p.id(),p.recipient(),p.location(),p.date(),p.pdf()):
+                mail.sendManagersReportV3(p.id(),p.recipient(),p.location(),p.date(),p.pdf(),p.presentation());
             if(!OrderMail.validReceipt(receipt)){receipt=null;error="transport_uncertain";}
             else receipt=receipt.toLowerCase(Locale.ROOT);
         }catch(OrderMail.SendFailure e){safe=e.notAttempted();error=safeCode(e.code());}
@@ -230,12 +250,13 @@ public class ManagersNotesMailService {
             throw conflict("La revisión del informe cambió. Vuelve a abrir la vista previa.");
     }
     private void validateSend(Snapshot data,Confirm input){
-        String hash=fingerprint(data);
+        var saved=docs.findHash(data.report().id());
+        String hash=fingerprint(data,saved);
         if(!hash.equals(input.fingerprint()))throw conflict("El informe o las ventas cambiaron. Abre otra vez el PDF.");
         var cfg=configs.findById(data.report().locationId()).orElseThrow(()->conflict("Configura destinatarios para el local."));
         if(cfg.getRevision()!=input.configRevision()||!cfg.recipients().contains(input.recipient()))
             throw conflict("La configuración de destinatarios cambió. Revisa antes de enviar.");
-        String disabled=disabled(data,docs.findHash(data.report().id()),hash,cfg.recipients());
+        String disabled=disabled(data,saved,hash,cfg.recipients());
         if(disabled!=null)throw conflict(disabled);
     }
 
