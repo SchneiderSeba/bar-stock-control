@@ -1,6 +1,8 @@
 import http from 'node:http';
 import { timingSafeEqual } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
+import { performance } from 'node:perf_hooks';
+import { createTelemetry, readTelemetryConfig } from './telemetry.mjs';
 
 const ORDER = /^(?:BS-[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}|PO[0-9A-Z]{4}[0-9]{6}[A-Z])$/;
 const email = value => typeof value === 'string' && value.length <= 180 &&
@@ -17,7 +19,7 @@ const deliveryStates = new Map(Object.entries({sent:'ACCEPTED',queued:'ACCEPTED'
 const deliveryState = event => deliveryStates.get(event) ?? 'UNKNOWN';
 
 
-export function createServer({ token, apiKey, statusApiKey, from, enabled = false, sendFetch = fetch, statusFetch = fetch, sendTimeout = 8000 } = {}) {
+export function createServer({ token, apiKey, statusApiKey, from, enabled = false, sendFetch = fetch, statusFetch = fetch, sendTimeout = 8000, telemetry = null } = {}) {
   let active = 0;
   let latest = 'none', nextLookupAt = 0;
   const configured = enabled && typeof token === 'string' && token.length >= 32 &&
@@ -34,6 +36,20 @@ export function createServer({ token, apiKey, statusApiKey, from, enabled = fals
   }
   function reject(res, status, code) { respond(res, status, code, {attempted:false}); }
   const server = http.createServer(async (req, res) => {
+    // Machine-only read endpoint. No existing mail-service token or session can authorize it.
+    if (req.url==='/internal/telemetry'||req.url?.startsWith('/internal/telemetry?')) {
+      res.setHeader('Cache-Control','private, no-store');
+      res.setHeader('X-Content-Type-Options','nosniff');
+      if(!telemetry||req.method!=='GET'||req.url!=='/internal/telemetry')return respond(res,404,'not_found');
+      if(!telemetry.authorized(req.headers.authorization))return respond(res,401,'unauthorized');
+      res.writeHead(200,{'Content-Type':'application/json'});return res.end(JSON.stringify(telemetry.snapshot()));
+    }
+    if(telemetry){
+      const start=performance.now();
+      // Strip arbitrary paths immediately; only exact server-defined routes are retained.
+      const route=['GET /health','GET /status','POST /send','POST /delivery-status'].includes(req.method+' '+req.url)?req.method+' '+req.url:'';
+      res.once('finish',()=>telemetry.request(route,res.statusCode,performance.now()-start));
+    }
     if (req.method === 'GET' && req.url === '/health') return respond(res, 200, 'alive');
     if (!safeAuth(req)) return reject(res, 401, 'unauthorized');
     if (req.method === 'GET' && req.url === '/status') {
@@ -76,7 +92,8 @@ export function createServer({ token, apiKey, statusApiKey, from, enabled = fals
     if (!/^application\/json(?:;|$)/i.test(req.headers['content-type'] ?? '')) return reject(res, 415, 'invalid_request');
     if (Number(req.headers['content-length'] || 0) > MAX_BODY) return reject(res, 413, 'invalid_request');
     active++;
-    let attempted = false;
+    let attempted = false, measured = false;
+    const observe = (outcome, dependency) => {if(!measured){measured=true;telemetry?.email(outcome,dependency);}};
     try {
       let size = 0; const chunks = [];
       for await (const chunk of req) {
@@ -111,6 +128,7 @@ export function createServer({ token, apiKey, statusApiKey, from, enabled = fals
         body: JSON.stringify(payload)
       });
       if (!upstream.ok) {
+        observe('failed',upstream.status>=500?'down':'unknown');
         // Do not return or log provider body (may contain personal information).
         await upstream.body?.cancel().catch(()=>{});
         latest = upstream.status >= 400 && upstream.status < 500 && upstream.status !== 409 ? 'provider_rejected' : 'provider_uncertain';
@@ -118,14 +136,16 @@ export function createServer({ token, apiKey, statusApiKey, from, enabled = fals
       }
       const receipt = await upstream.json();
       if (typeof receipt?.id !== 'string' || !RECEIPT.test(receipt.id)) {
+        observe('failed','unknown');
         latest = 'provider_uncertain';
         return respond(res, 502, latest, {attempted:true});
       }
+      observe('accepted','up');
       latest = 'accepted';
       return respond(res, 200, 'accepted', {attempted:true, messageId:receipt.id});
     } catch {
       const code = attempted ? 'provider_uncertain' : 'invalid_request';
-      if (attempted) latest = code;
+      if (attempted) {latest = code;observe('failed','down');}
       if (!res.headersSent) respond(res, attempted ? 502 : 400, code, {attempted});
     } finally { active--; }
   });
@@ -135,7 +155,8 @@ export function createServer({ token, apiKey, statusApiKey, from, enabled = fals
   return server;
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const server = createServer({
+  const telemetry = createTelemetry(readTelemetryConfig(process.env));
+  const server = createServer({telemetry,
     token:process.env.MAIL_INTERNAL_TOKEN, apiKey:process.env.RESEND_API_KEY, statusApiKey:process.env.RESEND_STATUS_API_KEY,
     from:process.env.MAIL_FROM, enabled:process.env.MAIL_SEND_ENABLED === 'true'
   });

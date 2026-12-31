@@ -69,3 +69,69 @@ flowchart LR
   D --> F[TenantFilter: próxima API]
   F -->|Generación anterior o baja| G[401: iniciar sesión nuevamente]
 ```
+
+## MyAdmin Cloud — telemetría operativa opt-in
+
+Backend Java y email-service Node exponen `GET /internal/telemetry` únicamente
+para el colector. No hay agente push, temporizador, consulta remota ni coste de
+egreso periódico impuesto por BarStock. MyAdmin Cloud decide cuándo consultar.
+Configurar cada servicio por separado (secrets Railway, nunca en el repositorio):
+
+| Variable | Descripción |
+|---|---|
+| `MYADMIN_TELEMETRY_ENABLED` | `true` para activar; desactivada por defecto |
+| `MYADMIN_TELEMETRY_READ_TOKEN` | Secreto ASCII aleatorio de al menos 32 caracteres y máximo 256, distinto por servicio; alfanumérico, _ y - |
+| `MYADMIN_TELEMETRY_ENVIRONMENT` | production (por defecto), test, development |
+| `MYADMIN_TELEMETRY_VERSION` | Versión publicada explícitamente, opcional (unknown) |
+| `RAILWAY_GIT_COMMIT_SHA` | SHA de despliegue (si lo provee Railway; unknown si no) |
+| `MYADMIN_TELEMETRY_LATENCY_WINDOW_SECONDS` | Ventana local de latencia, 60s por defecto, 30–3600 |
+
+El colector realiza HTTPS GET con `Authorization: Bearer <secreto>`. El
+servicio responde 404 si está deshabilitado o la solicitud no es un GET exacto,
+401 sin el token independiente válido, y 200 JSON con no-store si está autorizado.
+Usar TLS en el ingreso Railway o proxy autorizado; no exponer email-service
+públicamente solo para monitoreo si el colector dispone de red privada.
+No reutilizar el token de correo ni los de MyAdmin. No poner tokens en URLs,
+logs, frontend o parámetros. Ejemplo de comprobación local con token sintético:
+`curl -H "Authorization: Bearer $MYADMIN_TELEMETRY_READ_TOKEN" https://<host>/internal/telemetry`.
+No existe UI nueva en BarStock: la lectura la realiza MyAdmin Cloud.
+
+Contrato `schema_version:1`: `application:"barstock"`,
+`service:"backend"|"email-service"`, `batch_id` UUID por lectura,
+`instance_id` UUID estable por proceso, `counter_mode:"cumulative"`,
+`captured_at` UTC, versión/commit, `interval_seconds` ventana de latencia.
+`requests_total`, `errors_total`, `requests_4xx`, `requests_5xx` son
+contadores acumulados desde inicio (errores HTTP 4xx/5xx); calcular diferencias
+solo entre lecturas de la misma instancia; no restar después de un reinicio.
+Se cuentan respuestas API en backend y respuestas del servicio de correo,
+sin incluir la lectura de telemetría. `uptime_seconds`, `memory_bytes`
+(heap utilizado) y `threads` (solo JVM) son gauges, no contadores.
+`latency_p50_ms/p95_ms/p99_ms` usan histograma acotado: límite superior
+aproximado de buckets de 10s; ventana puede incluir hasta 9s extra y al inicio
+solo las muestras existentes. Se omiten si no hay muestras recientes o el p99 supera 600.000 ms (rango del colector); los contadores permanecen veraces.
+Las rutas tienen contadores acumulados, percentiles recientes y una lista fija;
+solo se incluyen rutas con latencia observada dentro de la ventana.
+Los gauges `db_connections_active` y `db_connections_max` del pool Hikari vivo se leen del MXBean existente; no solicitan ni abren conexiones. `db` permanece unknown: el estado del pool no prueba disponibilidad de la base de datos.
+Dependencias `email_service` y `resend` se basan en comprobaciones operativas
+existentes, pasan a unknown al caducar la ventana; no hay sondeos DB añadidos.
+La ausencia de un dato no equivale a cero ni a estado saludable.
+Si el colector falla, BarStock sigue funcionando; si reinicia el proceso,
+los agregados en memoria vuelven a cero y cambia instance_id.
+No hay información por empresa, usuario, cliente, proveedor, URL real,
+cabeceras, cuerpos, correos, secretos, registros o datos personales.
+Archivos: `src/main/java/com/barstock/telemetry/`, `email-service/telemetry.mjs`,
+`email-service/server.mjs`; no migraciones, tablas ni cambios RLS.
+
+### Relay privado opcional de email-service
+El servicio de correo permanece sin dominio público. El colector puede consultar
+`GET /internal/telemetry/email-service` en el backend público por HTTPS.
+Para activarlo: definir `MYADMIN_TELEMETRY_EMAIL_RELAY_TOKEN` en backend igual
+al `MYADMIN_TELEMETRY_READ_TOKEN` de email-service, **distinto** del token backend;
+habilitar telemetría y conservar `BARSTOCK_PO_MAIL_URL` con el origen privado
+`http://<servicio>.railway.internal:<puerto>` ya configurado. No se crea dominio nuevo.
+El backend reenvía exclusivamente al endpoint fijo, no acepta host, parámetros,
+método distinto de GET ni cabeceras arbitrarias. Valida token, límite de 2 lecturas
+en paralelo, 3s máximo, cuerpo ≤16KiB y esquema de agregados exacto; sin redirecciones,
+sin transmitir headers ni datos arbitrarios del upstream. Si no responde o es
+inválido, 503 en esta ruta únicamente. No se realizan consultas al servicio de
+correo durante peticiones de negocio ni cambios a los envíos.

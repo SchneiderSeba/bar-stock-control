@@ -29,6 +29,7 @@ class PurchaseOrdersIntegrationTests {
     @org.springframework.test.context.bean.override.mockito.MockitoSpyBean BusinessCalendar calendar;
     @Autowired com.barstock.repository.PurchaseOrderRepository orders;
     @MockitoBean OrderMail mail;
+    @org.springframework.test.context.bean.override.mockito.MockitoSpyBean com.barstock.telemetry.MyAdminTelemetry telemetry;
 
     private JsonNode supplier(String label)throws Exception{
         return json.readTree(mvc.perform(post("/api/suppliers").with(csrf()).contentType(MediaType.APPLICATION_JSON)
@@ -131,6 +132,9 @@ class PurchaseOrdersIntegrationTests {
         mvc.perform(post(endpoint).with(csrf()).contentType(MediaType.APPLICATION_JSON).content(confirm)).andExpect(jsonPath("$.status").value("SENT"));
         var html=ArgumentCaptor.forClass(String.class);var csvSent=ArgumentCaptor.forClass(byte[].class);var pdfSent=ArgumentCaptor.forClass(byte[].class);
         verify(mail,times(1)).send(any(),html.capture(),csvSent.capture(),pdfSent.capture());
+        verify(telemetry,times(2)).event("orders_created");
+        verify(telemetry,times(1)).event("orders_sent");
+        verify(telemetry,never()).event("orders_failed");
         assertArrayEquals(csv,csvSent.getValue());assertArrayEquals(pdf,pdfSent.getValue());
         assertTrue(html.getValue().contains("&lt;img src=x&gt;"));assertFalse(html.getValue().contains("<img"));
         assertTrue(html.getValue().contains(">Example venue</h1>"));assertTrue(html.getValue().contains("please contact the Bar Manager:"));

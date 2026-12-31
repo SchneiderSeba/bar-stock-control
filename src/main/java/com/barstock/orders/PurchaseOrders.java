@@ -57,6 +57,8 @@ public class PurchaseOrders {
     public record Document(String filename,byte[] content) {}
 
     @PersistenceContext private EntityManager entityManager;
+    @org.springframework.beans.factory.annotation.Autowired private com.barstock.telemetry.MyAdminTelemetry telemetry;
+    private void orderEvent(String event){if(!workspace.isDemo())telemetry.event(event);}
     private final PurchaseOrderRepository orders;
     private final SupplierRepository suppliers;
     private final BarLocationRepository locations;
@@ -113,8 +115,9 @@ public class PurchaseOrders {
         var intent=new Intent(input.supplierId(),input.locationId(),input.deliveryDate(),cleanSingle(input.customerNumber()),
             cleanSingle(input.phone()),cleanSingle(input.replyTo()),cleanComment(input.comment()),normalized);
         String hash=digest(write(intent));
+        var created=new java.util.concurrent.atomic.AtomicBoolean();
         try {
-            return tx.execute(ignored->{
+            var result=tx.execute(ignored->{
                 var old=orders.findById(id);
                 if(old.isPresent())return exact(old.get(),hash,actor);
                 var supplier=suppliers.lockById(intent.supplierId()).orElseThrow(PurchaseOrders::notFound);
@@ -150,8 +153,12 @@ public class PurchaseOrders {
                     documents.csv(),Base64.getEncoder().encodeToString(documents.pdf()));
                 entityManager.persist(saved);
                 entityManager.flush();
+                created.set(true);
                 return details(saved);
             });
+            // Count only a new committed production order, never an idempotent retry.
+            if(created.get())orderEvent("orders_created");
+            return result;
         } catch(DataIntegrityViolationException | jakarta.persistence.PersistenceException ex) {
             // A concurrent request with the same UUID may target another supplier. Never replace its snapshot.
             return orders.findById(id).map(saved->exact(saved,hash,actor))
@@ -213,13 +220,18 @@ public class PurchaseOrders {
         catch(OrderMail.SendFailure ex){error=ex.code();notAttempted=ex.notAttempted();}
         catch(Exception ex){error="transport_uncertain";}
         final boolean safe=notAttempted;final String code=error, acceptedReceipt=receipt;
-        return tx.execute(ignored->{
+        var transition=new java.util.concurrent.atomic.AtomicBoolean();
+        var result=tx.execute(ignored->{
             var o=orders.lockById(id).orElseThrow(PurchaseOrders::notFound);
             if(o.getStatus()!=PurchaseOrder.Status.SENDING)return details(o);
+            transition.set(true);
             if(safe)o.rejectBeforeSend(code);
             else o.finishSend(acceptedReceipt,calendar.now(),code);
             return details(o);
         });
+        // SENT denotes provider acceptance, not delivery. A failed/uncertain attempt is counted separately.
+        if(transition.get())orderEvent(result.status()==PurchaseOrder.Status.SENT?"orders_sent":"orders_failed");
+        return result;
     }
     // A user-triggered, read-only provider lookup: no retry sends, no client-selected unrelated receipt.
     private boolean deliveryLookupAllowed(){return !workspace.isDemo()&&
@@ -245,15 +257,21 @@ public class PurchaseOrders {
         catch(OrderMail.LookupFailure ex){error=ex.code();}
         catch(Exception ex){error="lookup_unavailable";}
         final var checked=result;final var failure=error;
-        try{return tx.execute(ignored->{
+        var delivered=new java.util.concurrent.atomic.AtomicBoolean();
+        var reconciledSent=new java.util.concurrent.atomic.AtomicBoolean();
+        try{var details=tx.execute(ignored->{
             var o=orders.lockById(id).orElseThrow(PurchaseOrders::notFound);
             // Ignore late acknowledgments of superseded queries or a different receipt.
             if(o.getStatus()==PurchaseOrder.Status.DRAFT||!Objects.equals(o.getDeliveryAttemptedAt(),claim.attemptedAt())||
                (o.getProviderMessageId()!=null&&!o.getProviderMessageId().equals(claim.receipt())))return details(o);
             if(checked==null)o.deliveryCheckFailed(failure);
-            else o.observeDelivery(claim.receipt(),checked,calendar.now(),actor);
+            else {
+                delivered.set(checked==PurchaseOrder.DeliveryStatus.DELIVERED&&o.getDeliveryStatus()!=checked);
+                var before=o.getStatus();o.observeDelivery(claim.receipt(),checked,calendar.now(),actor);
+                reconciledSent.set(before!=PurchaseOrder.Status.SENT&&o.getStatus()==PurchaseOrder.Status.SENT);
+            }
             return details(o);
-        });}catch(DataIntegrityViolationException ex){throw new ResponseStatusException(HttpStatus.CONFLICT,"No se pudo asociar la referencia de correo.");}
+        });if(delivered.get())orderEvent("orders_delivered");if(reconciledSent.get())orderEvent("orders_sent");return details;}catch(DataIntegrityViolationException ex){throw new ResponseStatusException(HttpStatus.CONFLICT,"No se pudo asociar la referencia de correo.");}
     }
     private PurchaseOrder find(String id){return orders.findById(id).orElseThrow(PurchaseOrders::notFound);}
     private Details exact(PurchaseOrder order,String hash,String actor){

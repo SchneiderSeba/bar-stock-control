@@ -151,6 +151,15 @@ public final class WorkspaceDataSource extends AbstractDataSource implements Aut
         }
     }
 
+    /** Pool gauges only: no JDBC checkout, query, tenant selection or readiness claim. */
+    public Map<String,Number> livePoolMetrics() {
+        var pool=live.getHikariPoolMXBean();
+        if(pool==null||live.isClosed())return Map.of();
+        int max=live.getMaximumPoolSize(), active=pool.getActiveConnections();
+        if(max<=0||active<0)return Map.of();
+        return Map.of("db_connections_active",active,"db_connections_max",max);
+    }
+
     public boolean isDemo() { return Boolean.TRUE.equals(demoRequest.get()); }
 
     void requireDemo() {
