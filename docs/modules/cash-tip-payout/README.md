@@ -52,3 +52,5 @@ Las escrituras de caja, horas e importación y la confirmación toman el mismo b
 
 ### Aislamiento multiempresa (modo migrado)
 Las consultas y escrituras de este módulo pasan por el contexto autenticado y las políticas RLS de PostgreSQL, incluidas las relaciones y los datos de prueba. Los identificadores de otra empresa no dan acceso. Consulte [Multiempresa y migración](../multiempresa/README.md); la activación requiere ensayo y asignación explícita de los datos existentes.
+
+Las altas de empleados en propinas comparten `EmployeeService` y crean una cuenta inactiva propia. La edición de propinas conserva la ficha de local/sector y no otorga por sí sola un rol de administrador. Los equipos históricos y las reglas de cálculo de propinas no cambian.

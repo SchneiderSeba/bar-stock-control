@@ -115,7 +115,7 @@ public class DemoDataController {
         report(today.plusDays(1), "6", "3000", false);
 
         var floor = employee("Alex Demo", TipEmployee.Team.FLOOR, TipEmployee.Sector.BAR, "Bartender", "17.50");
-        var kitchen = employee("Sam Demo", TipEmployee.Team.KITCHEN, TipEmployee.Sector.FLOOR, "Cocina", "18.25");
+        var kitchen = employee("Sam Demo", TipEmployee.Team.KITCHEN, TipEmployee.Sector.KITCHEN, "Cocina", "18.25");
         var manager = employee("Robin Demo", TipEmployee.Team.MANAGER, TipEmployee.Sector.MANAGERS, "Supervisor", "21");
         labor.target(new GeneralLaborController.TargetInput(LaborTarget.PeriodType.WEEK, monday, money("54")));
         labor.target(new GeneralLaborController.TargetInput(LaborTarget.PeriodType.MONTH, today.withDayOfMonth(1), money("216")));
@@ -133,7 +133,7 @@ public class DemoDataController {
         var user = new AppUser();
         user.setName("Cuenta de ejemplo (sin acceso)"); user.setEmail(sampleEmail());
         var scope=com.barstock.tenant.TenantContext.current(); if(scope!=null)user.setCompanyId(scope.companyId());
-        user.setRole("USER"); user.setPasswordHash("disabled");
+        user.setRole("USER"); user.setPasswordHash("disabled"); user.setActive(false);
         users.save(user);
         return new Status(true);
     }

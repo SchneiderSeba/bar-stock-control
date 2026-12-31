@@ -50,7 +50,7 @@ BEGIN
   EXECUTE format('UPDATE %I.app_users SET company_id=$1,role=CASE WHEN role=''ADMIN'' THEN ''COMPANY_ADMIN'' ELSE role END',ns) USING tenant;
   EXECUTE format('ALTER TABLE %I.app_users ADD CONSTRAINT app_users_company_fk FOREIGN KEY(company_id) REFERENCES public.companies(id)',ns);
   IF ns='public' THEN
-   EXECUTE 'ALTER TABLE public.app_users ADD CONSTRAINT app_users_company_role CHECK ((role=''MASTER'' AND company_id IS NULL) OR (role IN (''COMPANY_ADMIN'',''USER'') AND company_id IS NOT NULL))';
+   EXECUTE 'ALTER TABLE public.app_users ADD CONSTRAINT app_users_company_role CHECK ((role=''MASTER'' AND company_id IS NULL) OR (role IN (''COMPANY_ADMIN'',''USER'',''EMPLOYEE'') AND company_id IS NOT NULL))';
   ELSE
    EXECUTE 'ALTER TABLE barstock_demo.app_users ALTER COLUMN company_id SET NOT NULL';
    EXECUTE 'UPDATE barstock_demo.app_users SET email=''equipo.demo+''||company_id||''@example.invalid'' WHERE email=''equipo.demo@example.invalid''';

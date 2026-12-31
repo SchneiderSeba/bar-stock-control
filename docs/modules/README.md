@@ -11,3 +11,5 @@ Este índice describe la implementación actual. Cada README incluye rutas de in
 Los enlaces a archivos de código son relativos a estos documentos. PostgreSQL se usa con el perfil `postgres`; el perfil por defecto usa H2 en memoria. Hibernate tiene `ddl-auto: update` en ambos perfiles. Los scripts de `database/migrations` son históricos y no sustituyen una migración nueva de los cambios actuales.
 
 - [Multiempresa y control de acceso](multiempresa/README.md)
+
+- [Cuenta individual y acceso de empleados](empleados/README.md#cuenta-individual-y-acceso-personal-v16)

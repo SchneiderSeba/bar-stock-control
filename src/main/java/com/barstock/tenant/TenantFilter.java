@@ -15,7 +15,19 @@ public final class TenantFilter extends OncePerRequestFilter {
     public TenantFilter(Companies companies,UserRepository users){this.companies=companies;this.users=users;}
     @Override protected void doFilterInternal(HttpServletRequest req,HttpServletResponse res,FilterChain chain)throws ServletException,IOException{
         String path=req.getRequestURI().substring(req.getContextPath().length());
-        if(!companies.enabled()||!path.startsWith("/api/")){chain.doFilter(req,res);return;}
+        if(!path.startsWith("/api/")){chain.doFilter(req,res);return;}
+        if(!companies.enabled()){
+            // Legacy/test employee identities still cannot bypass first login or a revoked session.
+            var auth=SecurityContextHolder.getContext().getAuthentication();
+            if(auth!=null&&auth.getAuthorities().stream().anyMatch(a->a.getAuthority().equals("ROLE_EMPLOYEE"))&&
+                !path.equals("/api/auth/login")&&!path.equals("/api/auth/csrf")&&!path.equals("/api/auth/config")){
+                var session=req.getSession(false);var user=users.findByEmail(auth.getName()).orElse(null);
+                if(user==null||!user.isActive()||!"EMPLOYEE".equals(user.getRole())||session==null||
+                  !Long.valueOf(user.getSessionVersion()).equals(session.getAttribute("barstock.auth.sessionVersion"))){res.sendError(401);return;}
+                if(user.getMustChangePassword()&&!path.equals("/api/auth/me")&&!path.equals("/api/auth/password")&&!path.equals("/api/auth/logout")){res.sendError(403);return;}
+            }
+            chain.doFilter(req,res);return;
+        }
         res.setHeader("Cache-Control","private, no-store");
         if(path.equals("/api/health")||path.equals("/api/auth/login")||path.equals("/api/auth/config")||path.equals("/api/auth/csrf")||path.equals("/api/auth/register")){
             chain.doFilter(req,res);return;

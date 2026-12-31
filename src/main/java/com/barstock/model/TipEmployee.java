@@ -14,7 +14,12 @@ public class TipEmployee {
     @Column(length=180) private String email;
     @Column(length=60) private String phone;
     @Column(precision=10,scale=2) private java.math.BigDecimal hourlyCost;
-    public enum Sector { MANAGERS, BAR, FLOOR }
+    // Authentication is a separate identity; availability and operational profile remain distinct.
+    @Column(name="user_id",unique=true) private Long userId;
+    @Column(name="home_location_id") private Long homeLocationId;
+    public Long getUserId(){return userId;} public void setUserId(Long value){userId=value;}
+    public Long getHomeLocationId(){return homeLocationId;} public void setHomeLocationId(Long value){homeLocationId=value;}
+    public enum Sector { MANAGERS, BAR, FLOOR, KITCHEN }
     public Long getId() { return id; }
     public String getName() { return name; }
     public void setName(String value) { name = value; }

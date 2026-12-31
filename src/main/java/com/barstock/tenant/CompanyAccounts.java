@@ -3,6 +3,7 @@ package com.barstock.tenant;
 import com.barstock.demo.WorkspaceDataSource;
 import com.barstock.model.AppUser;
 import com.barstock.repository.UserRepository;
+import com.barstock.repository.TipEmployeeRepository;
 import jakarta.validation.constraints.*;
 import org.springframework.http.HttpStatus;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -22,10 +23,11 @@ public class CompanyAccounts {
     private final JdbcTemplate db;
     private final UserRepository users;
     private final PasswordEncoder passwords;
+    private final TipEmployeeRepository employees;
 
     public CompanyAccounts(Companies companies,WorkspaceDataSource workspace,JdbcTemplate db,
-                           UserRepository users,PasswordEncoder passwords){
-        this.companies=companies; this.workspace=workspace; this.db=db; this.users=users; this.passwords=passwords;
+                           UserRepository users,PasswordEncoder passwords,TipEmployeeRepository employees){
+        this.companies=companies; this.workspace=workspace; this.db=db; this.users=users; this.passwords=passwords;this.employees=employees;
     }
     public record ActiveInput(@NotNull Boolean active,@NotBlank @Size(min=5,max=250) String reason){}
     public record RecoveryInput(@NotBlank @Size(min=12,max=72) String temporaryPassword,
@@ -37,6 +39,12 @@ public class CompanyAccounts {
         var user=target(scope,id);
         String reason=reason(input.reason());
         if(user.isActive()==input.active()) return user;
+        if(input.active()){
+            if(EmployeeAccounts.placeholder(user))throw new ResponseStatusException(HttpStatus.CONFLICT,"Configura primero las credenciales de este empleado");
+            var employee=employees.findByUserId(user.getId());
+            if(("EMPLOYEE".equals(user.getRole())&&employee.isEmpty())||employee.filter(e->!e.isActive()).isPresent())
+                throw new ResponseStatusException(HttpStatus.CONFLICT,"La ficha vinculada debe estar activa");
+        }
         if(!input.active()&&"COMPANY_ADMIN".equals(user.getRole())
                 &&users.countByCompanyIdAndRoleAndActiveTrue(scope.companyId(),"COMPANY_ADMIN")<=1)
             throw new ResponseStatusException(HttpStatus.CONFLICT,"La empresa debe conservar al menos un administrador activo");
@@ -53,6 +61,7 @@ public class CompanyAccounts {
         String reason=reason(input.reason());
         if(input.temporaryPassword().getBytes(StandardCharsets.UTF_8).length>72)
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"La contraseña no puede superar 72 bytes");
+        if(EmployeeAccounts.placeholder(user))throw new ResponseStatusException(HttpStatus.CONFLICT,"Configura primero el usuario desde la ficha del empleado");
         if(passwords.matches(input.temporaryPassword(),user.getPasswordHash()))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Elige una contraseña distinta");
         user.setPasswordHash(passwords.encode(input.temporaryPassword()));
@@ -62,7 +71,7 @@ public class CompanyAccounts {
         return users.saveAndFlush(user);
     }
 
-    private TenantContext.Scope lockCompanyAndActor(){
+    TenantContext.Scope lockCompanyAndActor(){
         var scope=TenantContext.current();
         if(!companies.enabled()||scope==null||workspace.isDemo())throw forbidden();
         // Serialize account status decisions within each company (also with company suspension).
@@ -78,7 +87,7 @@ public class CompanyAccounts {
 
     private AppUser target(TenantContext.Scope scope,long id){
         var user=users.lockByIdAndCompany(id,scope.companyId()).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND));
-        if(!"USER".equals(user.getRole())&&!"COMPANY_ADMIN".equals(user.getRole()))
+        if(!"USER".equals(user.getRole())&&!"COMPANY_ADMIN".equals(user.getRole())&&!"EMPLOYEE".equals(user.getRole()))
             throw new ResponseStatusException(HttpStatus.NOT_FOUND);
         if(user.getEmail().equals(scope.actor()))
             throw new ResponseStatusException(HttpStatus.CONFLICT,"Gestiona tu propia contraseña desde Mi cuenta");

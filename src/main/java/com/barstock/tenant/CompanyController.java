@@ -5,6 +5,10 @@ import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.CacheControl;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import java.security.Principal;
 import java.util.*;
 
@@ -25,6 +29,8 @@ public class CompanyController {
     @PostMapping("/admin/users") public AppUser createUser(@Valid @RequestBody Companies.NewUser input,Principal p){return companies.provision(scope(),input,p.getName());}
     @PutMapping("/admin/users/{id}/active") public AppUser accountActive(@PathVariable long id,@Valid @RequestBody CompanyAccounts.ActiveInput input){return accounts.setActive(id,input);}
     @PostMapping("/admin/users/{id}/reset-password") public AppUser accountRecovery(@PathVariable long id,@Valid @RequestBody CompanyAccounts.RecoveryInput input){return accounts.resetPassword(id,input);}
+    @ExceptionHandler({MethodArgumentNotValidException.class,HttpMessageNotReadableException.class})
+    public ResponseEntity<?> invalid(){return ResponseEntity.badRequest().cacheControl(CacheControl.noStore()).body(Map.of("message","Revisa los datos de la cuenta."));}
     private long scope(){
         var scope=TenantContext.current();
         if(scope==null||workspace.isDemo())throw new ResponseStatusException(HttpStatus.FORBIDDEN);

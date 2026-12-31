@@ -18,6 +18,7 @@ import CashTipPayout from './CashTipPayout'
 import GeneralDashboard from './GeneralDashboard'
 import GeneralShifts from './GeneralShifts'
 import GeneralEmployees from './GeneralEmployees'
+import EmployeeHome from './EmployeeHome'
 import ManagersNotes from './ManagersNotes'
 import TestData from './TestData'
 import {isTestWorkspace,switchWorkspace} from './testWorkspace'
@@ -40,7 +41,7 @@ export default function App(){
   setTheme(next)
   try{localStorage.setItem(THEME_STORAGE_KEY,next)}catch{/* Theme still works without storage. */}
  }}/>
- return <AuthGate themeToggle={themeToggle}>{(user,onLogout)=>user.role==='MASTER'&&!support?<MasterPanel user={user} onLogout={onLogout} themeToggle={themeToggle}/>:<Inventory key={user.id} user={user} onLogout={onLogout} themeToggle={themeToggle}/>}</AuthGate>
+ return <AuthGate themeToggle={themeToggle}>{(user,onLogout)=>user.role==='MASTER'&&!support?<MasterPanel user={user} onLogout={onLogout} themeToggle={themeToggle}/>:user.role==='EMPLOYEE'?<EmployeeHome key={user.id} user={user} onLogout={onLogout} themeToggle={themeToggle}/>:<Inventory key={user.id} user={user} onLogout={onLogout} themeToggle={themeToggle}/>}</AuthGate>
 }
 function Inventory({user,onLogout,themeToggle}:{user:User;onLogout:()=>void;themeToggle:ReactNode}){
  const location=useLocation()
@@ -59,17 +60,17 @@ function Inventory({user,onLogout,themeToggle}:{user:User;onLogout:()=>void;them
    <div className="workspace-content">
     {user.role==='MASTER'&&support&&<div className="test-banner"><strong>Soporte master · {support.name}</strong><button className="secondary" onClick={leaveSupport}>Volver a empresas</button></div>}
     {sandbox&&<div className="test-banner"><strong>Área de prueba · Datos ficticios</strong><button className="secondary" onClick={()=>switchWorkspace(false)}>Volver a datos reales</button></div>}
-    {testDataPage?(['ADMIN','COMPANY_ADMIN','MASTER'].includes(user.role)?<TestData/>:<Navigate to="/" replace/>):general?<GeneralRoutes/>:<BarRoutes user={user}/>}
+    {testDataPage?(['ADMIN','COMPANY_ADMIN','MASTER'].includes(user.role)?<TestData/>:<Navigate to="/" replace/>):general?<GeneralRoutes user={user}/>:<BarRoutes user={user}/>}
    </div>
   </main>
  </div>
 }
-function GeneralRoutes(){
+function GeneralRoutes({user}:{user:User}){
  return <Routes>
   <Route path="/general" element={<GeneralDashboard/>}/>
   <Route path="/general/shifts" element={<GeneralShifts/>}/>
-  <Route path="/general/employees" element={<GeneralEmployees/>}/>
-  <Route path="/general/employees/:id" element={<GeneralEmployees/>}/>
+  <Route path="/general/employees" element={<GeneralEmployees user={user}/>}/>
+  <Route path="/general/employees/:id" element={<GeneralEmployees user={user}/>}/>
   <Route path="/general/cash-tips" element={<CashTipPayout/>}/>
   <Route path="/general/managers-notes" element={<ManagersNotes/>}/>
   <Route path="*" element={<Navigate to="/general" replace/>}/>
