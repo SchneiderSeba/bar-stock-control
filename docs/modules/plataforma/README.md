@@ -135,3 +135,5 @@ en paralelo, 3s máximo, cuerpo ≤16KiB y esquema de agregados exacto; sin redi
 sin transmitir headers ni datos arbitrarios del upstream. Si no responde o es
 inválido, 503 en esta ruta únicamente. No se realizan consultas al servicio de
 correo durante peticiones de negocio ni cambios a los envíos.
+
+Managers Notes se abre en `/general/managers-notes` y utiliza el mismo cliente autenticado, cabeceras de empresa/actor, navegación compartida y aislamiento de área de prueba. Véase [Managers Notes](../managers-notes/README.md).

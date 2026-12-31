@@ -32,3 +32,5 @@ Se restauró un volcado sintético de PostgreSQL 17 con ambos esquemas (por esqu
 | Reportes aplicados que cubren el rango | 3,57 ms | 0,03 ms |
 
 En el mismo entorno, la mediana de cinco inserciones de 1.000 movimientos (con rollback, sin medir el commit) pasó de 9,92 a 13,36 ms. Son mediciones locales, no resultados de Railway: repetir con datos representativos antes de elegir los índices para producción.
+
+**V13 (Managers Notes):** tabla aditiva de informes diarios. En trabajo legado versionado Flyway la crea en ambos esquemas; en una base multiempresa ya migrada se debe usar el script administrativo `database/multi-tenant/managers-notes.sql` con `runtime_role` explícito, tras ensayar respaldo/restauración y antes de desplegar el nuevo backend. El script instala y valida RLS forzada, restricciones de localización y los permisos limitados del runtime tanto en `public` como en `barstock_demo`. No migra datos históricos del Excel. Véase [Managers Notes](../../docs/modules/managers-notes/README.md).

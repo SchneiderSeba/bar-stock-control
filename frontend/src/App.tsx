@@ -18,6 +18,7 @@ import CashTipPayout from './CashTipPayout'
 import GeneralDashboard from './GeneralDashboard'
 import GeneralShifts from './GeneralShifts'
 import GeneralEmployees from './GeneralEmployees'
+import ManagersNotes from './ManagersNotes'
 import TestData from './TestData'
 import {isTestWorkspace,switchWorkspace} from './testWorkspace'
 import type {User} from './types'
@@ -47,7 +48,7 @@ function Inventory({user,onLogout,themeToggle}:{user:User;onLogout:()=>void;them
  const testDataPage=location.pathname==='/test-data'
  const title=location.pathname.startsWith('/products/')?'Detalle del producto':location.pathname==='/sales-reports'?'Reportes de ventas':location.pathname==='/recipes'?'Recetas':location.pathname==='/products'?'Productos':location.pathname==='/users'?'Usuarios':location.pathname==='/stock'?'Stock control':location.pathname==='/suppliers'?'Suppliers':location.pathname==='/invoices'?'Supplier invoices':location.pathname==='/purchase-orders'?'Pedidos a proveedores':location.pathname==='/locations'?'Localización':'Dashboard'
  const general=location.pathname.startsWith('/general')
- const generalTitle=location.pathname==="/general/shifts"?"Turnos y horas":location.pathname.startsWith("/general/employees")?"Empleados":location.pathname==="/general/cash-tips"?"Cash Tip Payout":"Dashboard general"
+ const generalTitle=location.pathname==="/general/shifts"?"Turnos y horas":location.pathname.startsWith("/general/employees")?"Empleados":location.pathname==="/general/cash-tips"?"Cash Tip Payout":location.pathname==="/general/managers-notes"?"Managers Notes":"Dashboard general"
  return <div className="app-shell">
   <Navigation general={general} admin={['ADMIN','COMPANY_ADMIN','MASTER'].includes(user.role)}/>
   <main className="workspace">
@@ -70,6 +71,7 @@ function GeneralRoutes(){
   <Route path="/general/employees" element={<GeneralEmployees/>}/>
   <Route path="/general/employees/:id" element={<GeneralEmployees/>}/>
   <Route path="/general/cash-tips" element={<CashTipPayout/>}/>
+  <Route path="/general/managers-notes" element={<ManagersNotes/>}/>
   <Route path="*" element={<Navigate to="/general" replace/>}/>
  </Routes>
 }

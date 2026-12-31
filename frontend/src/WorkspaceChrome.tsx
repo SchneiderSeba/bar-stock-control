@@ -30,7 +30,7 @@ const barSections:Section[]=[
 ]
 const generalSections:Section[]=[
  ['/general','Dashboard','dashboard'],['/general/shifts','Turnos y horas','clock'],
- ['/general/employees','Empleados','people'],['/general/cash-tips','Cash Tip Payout','tips'],
+ ['/general/employees','Empleados','people'],['/general/cash-tips','Cash Tip Payout','tips'],['/general/managers-notes','Managers Notes','invoice'],
 ]
 
 export function Icon({name}:{name:IconName}){

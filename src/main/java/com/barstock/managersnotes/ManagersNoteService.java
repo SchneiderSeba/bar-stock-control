@@ -1,0 +1,187 @@
+package com.barstock.managersnotes;
+
+import com.barstock.demo.WorkspaceDataSource;
+import com.barstock.model.BarLocation;
+import com.barstock.model.ManagersNote;
+import com.barstock.repository.BarLocationRepository;
+import com.barstock.repository.ManagersNoteRepository;
+import com.barstock.repository.UserRepository;
+import com.barstock.service.BusinessCalendar;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.*;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+import java.time.LocalDate;
+import java.time.Instant;
+import java.time.DayOfWeek;
+import java.util.*;
+import java.util.function.Function;
+import java.util.stream.Collectors;
+import static com.barstock.managersnotes.ManagersNoteView.*;
+
+@Service
+public class ManagersNoteService {
+    private static final List<String> SECTIONS=List.of("OPENING","CLOSING","KITCHEN");
+    private static final List<Task> TASKS=List.of(
+        new Task("OPENING_WALK","Opening walk: lights, broken, dirty or missing items","DAILY"),
+        new Task("FIRE_ESCAPES","Check fire escapes and sign book","DAILY"),
+        new Task("BOOKINGS_PLAN","Daily bookings sheet and pub plan (sections, bar cover, runner, breaks)","DAILY"),
+        new Task("OUTSIDE","Check outside canopy and clear clutter","DAILY"),
+        new Task("RESERVATIONS","Reservation signs on tables","DAILY"),
+        new Task("SPORT","Daily sport on televisions or queued","DAILY"),
+        new Task("MUSIC_LIGHTING","Music and lighting at appropriate level","DAILY"),
+        new Task("SERVICE_SETUP","Organise for service: dates, cocktail setup, fruit, fridge stock","DAILY"),
+        new Task("TILLS","Tills counted","CLOSING"),
+        new Task("SAFE","Safe counted","CLOSING"),
+        new Task("CC_TIPS","Credit card tip sheet filled","CLOSING"),
+        new Task("CASH_TIPS","Cash tip sheet filled","CLOSING"),
+        new Task("LODGEMENT","Weekly lodgement sheet filled","CLOSING"),
+        new Task("CASH_BAGGED","Cash dated, bagged and initialed","CLOSING")
+    );
+    private record Task(String key,String label,String category){}
+    private record Actor(String name,String initials){}
+    public record Content(List<SectionView> sections,List<ChecklistView> checklist){}
+    public record NoteInput(@NotBlank @Size(max=36) String id,@NotBlank @Size(max=1000) String text){}
+    public record SectionInput(@NotBlank @Size(max=12) String key,@NotNull @Size(max=120) String responsible,
+            @NotNull @Size(max=20) List<@NotNull @Valid NoteInput> notes){}
+    public record SaveInput(@NotNull @PositiveOrZero Long revision,@NotNull @Size(min=3,max=3) List<@NotNull @Valid SectionInput> sections,
+            @NotNull @Size(max=14) List<@NotBlank @Size(max=40) String> completedTasks){}
+    public record FinalizeInput(@NotNull @Positive Long revision){}
+    public record LocationView(Long id,String name){}
+    public record DaySummary(Long id,LocalDate date,String state,long revision,int completedTasks){}
+    public record PeriodView(Long locationId,LocalDate startDate,LocalDate today,List<DaySummary> days){}
+    private final BarLocationRepository locations;
+    private final ManagersNoteRepository reports;
+    private final BusinessCalendar calendar;
+    private final ObjectMapper json;
+    private final UserRepository users;
+    private final WorkspaceDataSource workspace;
+    public ManagersNoteService(BarLocationRepository locations,ManagersNoteRepository reports,BusinessCalendar calendar,ObjectMapper json,UserRepository users,WorkspaceDataSource workspace){
+        this.locations=locations;this.reports=reports;this.calendar=calendar;this.json=json;this.users=users;this.workspace=workspace;
+    }
+
+    @Transactional(readOnly=true)
+    public List<LocationView> locations(){return locations.findAllByOrderByNameAscIdAsc().stream().map(l->new LocationView(l.getId(),l.getName())).toList();}
+
+    @Transactional(readOnly=true)
+    public PeriodView period(Long locationId,LocalDate start){
+        dateValid(start);if(start.getDayOfWeek()!=DayOfWeek.MONDAY)throw bad("Selecciona un lunes para el periodo.");
+        requireLocation(locationId,false);
+        var summaries=reports.findByLocationIdAndDateBetweenOrderByDateAsc(locationId,start,start.plusDays(13)).stream()
+            .map(r->new DaySummary(r.getId(),r.getDate(),r.getState(),r.getRevision(),(int)read(r).checklist().stream().filter(ChecklistView::completed).count())).toList();
+        return new PeriodView(locationId,start,calendar.today(),summaries);
+    }
+
+    /** Read path for PDF and UI. Missing report is a blank, unsaved draft, not a row. */
+    @Transactional(readOnly=true)
+    public ManagersNoteView get(Long locationId,LocalDate date){
+        dateValid(date);var location=requireLocation(locationId,false);
+        return reports.findByLocationIdAndDate(locationId,date).map(r->view(location,r,read(r)))
+            .orElseGet(()->blankView(location,date));
+    }
+
+    @Transactional
+    public ManagersNoteView save(Long locationId,LocalDate date,SaveInput input){
+        editableDate(date);
+        // Serialize creates AND edits using the scoped location row. No competing inserts on a lost response.
+        var location=requireLocation(locationId,true);
+        var existing=reports.findByLocationIdAndDate(locationId,date);
+        if(existing.isPresent()&&existing.get().getState().equals("FINALIZED"))throw conflict("El informe ya está finalizado.");
+        var prior=existing.map(this::read).orElseGet(ManagersNoteService::blank);
+        var next=merge(prior,input);
+        long revision=existing.map(ManagersNote::getRevision).orElse(0L);
+        // An identical retry of the previous revision is harmless; a differing stale draft never overwrites newer edits.
+        if(input.revision()!=revision){
+            if(existing.isPresent()&&input.revision()==revision-1&&next.equals(prior))return view(location,existing.get(),prior);
+            throw conflict("El informe cambió. Recarga para revisar los datos antes de guardar.");
+        }
+        if(existing.isPresent()&&next.equals(prior))return view(location,existing.get(),prior);
+        var report=existing.orElseGet(()->new ManagersNote(locationId,location.getName(),date,encode(prior)));
+        report.edit(encode(next));
+        return view(location,reports.saveAndFlush(report),next);
+    }
+
+    @Transactional
+    public ManagersNoteView finalizeReport(Long locationId,LocalDate date,FinalizeInput input){
+        editableDate(date);var location=requireLocation(locationId,true);
+        var report=reports.findByLocationIdAndDate(locationId,date).orElseThrow(()->conflict("Guarda primero el borrador."));
+        if(report.getState().equals("FINALIZED")){
+            if(input.revision()==report.getRevision()||input.revision()==report.getRevision()-1)return view(location,report,read(report));
+            throw conflict("El informe cambió. Recarga el informe finalizado.");
+        }
+        if(input.revision()!=report.getRevision())throw conflict("El informe cambió. Recarga antes de finalizar.");
+        report.finalizeReport(actor().name(),calendar.now());
+        return view(location,reports.saveAndFlush(report),read(report));
+    }
+
+    private BarLocation requireLocation(Long id,boolean lock){
+        if(id==null||id<1)throw bad("Localización inválida.");
+        return (lock?locations.lockById(id):locations.findById(id)).orElseThrow(()->new ResponseStatusException(HttpStatus.NOT_FOUND,"Localización no encontrada."));
+    }
+    private static void dateValid(LocalDate date){if(date==null||date.getYear()<2000||date.getYear()>2100)throw bad("Fecha inválida.");}
+    private void editableDate(LocalDate date){dateValid(date);if(date.isAfter(calendar.today()))throw bad("No se puede editar un día futuro.");}
+    private static ResponseStatusException bad(String message){return new ResponseStatusException(HttpStatus.BAD_REQUEST,message);}
+    private static ResponseStatusException conflict(String message){return new ResponseStatusException(HttpStatus.CONFLICT,message);}
+    private static Content blank(){
+        return new Content(SECTIONS.stream().map(k->new SectionView(k,"",List.of())).toList(),TASKS.stream()
+            .map(t->new ChecklistView(t.key(),t.label(),t.category(),false,null,null,null)).toList());
+    }
+    private static ManagersNoteView blankView(BarLocation l,LocalDate date){var c=blank();return new ManagersNoteView(null,l.getId(),l.getName(),date,0,"DRAFT",c.sections(),c.checklist(),null,null);}
+    private static ManagersNoteView view(BarLocation l,ManagersNote r,Content c){return new ManagersNoteView(r.getId(),l.getId(),r.getLocationName(),r.getDate(),r.getRevision(),r.getState(),c.sections(),c.checklist(),r.getFinalizedBy(),r.getFinalizedAt());}
+    private Content read(ManagersNote r){
+        try{return json.readValue(r.getContent(),Content.class);}catch(JsonProcessingException e){throw new IllegalStateException("Managers Notes content invalid",e);}
+    }
+    private String encode(Content c){try{return json.writeValueAsString(c);}catch(JsonProcessingException e){throw new IllegalStateException("Managers Notes content unavailable",e);}}
+
+    private Content merge(Content prior,SaveInput input){
+        var actor=actor();Instant now=calendar.now();
+        Map<String,SectionInput> byKey=new HashMap<>();
+        for(var s:input.sections())if(!SECTIONS.contains(s.key())||byKey.put(s.key(),s)!=null)throw bad("Secciones duplicadas o inválidas.");
+        if(byKey.size()!=SECTIONS.size())throw bad("Las tres secciones son obligatorias.");
+        var existing=prior.sections().stream().collect(Collectors.toMap(SectionView::key,Function.identity()));
+        List<SectionView> sections=new ArrayList<>();Set<String> ids=new HashSet<>();
+        for(String key:SECTIONS){
+            var s=byKey.get(key);var previous=existing.get(key).notes().stream().collect(Collectors.toMap(NoteView::id,Function.identity()));
+            List<NoteView> notes=new ArrayList<>();
+            for(var n:s.notes()){
+                String id;
+                try{id=UUID.fromString(n.id()).toString();}catch(IllegalArgumentException ex){throw bad("Identificador de nota inválido.");}
+                if(!id.equalsIgnoreCase(n.id())||!ids.add(id))throw bad("Identificador de nota duplicado o inválido.");
+                String value=clean(n.text(),1000,true);
+                if(value.isBlank())throw bad("La nota no puede estar vacía.");
+                var saved=previous.get(id);
+                notes.add(saved!=null&&saved.text().equals(value)?saved:new NoteView(id,value,actor.name(),actor.initials(),now));
+            }
+            sections.add(new SectionView(key,clean(s.responsible(),120,false),List.copyOf(notes)));
+        }
+        var completed=new HashSet<>(input.completedTasks());
+        if(completed.size()!=input.completedTasks().size()||!TASKS.stream().map(Task::key).collect(Collectors.toSet()).containsAll(completed))throw bad("Checklist inválido.");
+        var checksByKey=prior.checklist().stream().collect(Collectors.toMap(ChecklistView::key,Function.identity()));
+        List<ChecklistView> checklist=TASKS.stream().map(t->{
+            var existingCheck=checksByKey.get(t.key());boolean done=completed.contains(t.key());
+            if(existingCheck.completed()==done)return existingCheck;
+            return new ChecklistView(t.key(),t.label(),t.category(),done,done?actor.name():null,done?actor.initials():null,done?now:null);
+        }).toList();
+        return new Content(List.copyOf(sections),checklist);
+    }
+    private static String clean(String value,int max,boolean multiline){
+        String result=value.strip();
+        if(result.length()>max||result.codePoints().anyMatch(c->Character.isISOControl(c)&&!(multiline&&(c=='\n'||c=='\r'||c=='\t'))))throw bad("Texto inválido.");
+        return result;
+    }
+    private Actor actor(){
+        var auth=SecurityContextHolder.getContext().getAuthentication();
+        if(auth==null||!auth.isAuthenticated())throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"Inicia sesión.");
+        String name=workspace.isDemo()?"Cuenta de prueba":users.findByEmail(auth.getName()).map(u->u.getName()).orElse("Usuario de BarStock");
+        // Display name snapshot, not the login email; attribution is derived server-side, never trusted from the body.
+        name=clean(name,120,false);if(name.isBlank())name="Usuario de BarStock";
+        String initials=Arrays.stream(name.split("\\s+")).filter(s->!s.isBlank()).limit(3).map(s->s.substring(0,s.offsetByCodePoints(0,1)))
+            .collect(Collectors.joining()).toUpperCase(Locale.ROOT);
+        return new Actor(name,initials);
+    }
+}

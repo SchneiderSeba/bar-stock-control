@@ -48,3 +48,5 @@ Localización: la generación agrega dos sedes de ejemplo y la limpieza elimina 
 
 ### Aislamiento multiempresa (modo migrado)
 Las consultas y escrituras de este módulo pasan por el contexto autenticado y las políticas RLS de PostgreSQL, incluidas las relaciones y los datos de prueba. Los identificadores de otra empresa no dan acceso. Consulte [Multiempresa y migración](../multiempresa/README.md); la activación requiere ensayo y asignación explícita de los datos existentes.
+
+La generación incluye un borrador ficticio de Managers Notes con nota y checklist; su limpieza elimina `managers_notes` antes de las localizaciones, únicamente del esquema y empresa de prueba. No se consulta Toast ni se envía correo.
