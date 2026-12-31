@@ -72,6 +72,11 @@ class ManagersNoteDocumentsTests {
             assertFalse(firstPage.getText(pdf).contains("04   Kitchen"));
             assertTrue(secondPage.getText(pdf).contains("Kitchen"));
             assertTrue(secondPage.getText(pdf).contains("Fictional operations note."));
+            for(int i=1;i<=pdf.getNumberOfPages();i++){
+                var onePage=new PDFTextStripper();onePage.setStartPage(i);onePage.setEndPage(i);
+                String pageText=onePage.getText(pdf);
+                if(pageText.contains("6 of 6 completed"))assertTrue(pageText.contains("Tills counted"),"Closing heading must accompany first row");
+            }
         }
         String sample=System.getProperty("managers.pdf.samples");
         if(sample!=null){Path folder=Path.of(sample);Files.createDirectories(folder);Files.write(folder.resolve("multipage.pdf"),bytes);}

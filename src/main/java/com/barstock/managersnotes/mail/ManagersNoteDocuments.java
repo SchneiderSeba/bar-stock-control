@@ -66,23 +66,20 @@ final class ManagersNoteDocuments {
             }
             // Operational daily tasks remain in the app, but only the closing checklist is printed.
             var closing=report.checklist().stream().filter(c->"CLOSING".equals(c.category())).toList();
-            pages.heading(String.format(Locale.ROOT,"%02d   Closing Check List",sectionNumber));
-            pages.small(closing.stream().filter(ManagersNoteView.ChecklistView::completed).count()+" of "+closing.size()+" completed");
-            for(var check:closing){
-                String attribution=null;
-                if(check.completed()){
-                    if(check.managerId()!=null)attribution="Initials: "+shown(check.managerInitials())+"  |  Manager: "+shown(check.managerName())+
-                        "  |  Recorded by: "+shown(check.author())+"  |  "+time(check.completedAt());
-                    else attribution="Initials: "+shown(check.initials())+"  |  "+shown(check.author())+"  |  "+time(check.completedAt());
-                }
-                pages.check(check.label(),check.completed(),attribution);
-            }
+            pages.closingHeading(String.format(Locale.ROOT,"%02d   Closing Check List",sectionNumber),closing);
+            for(var check:closing)pages.check(check.label(),check.completed(),attribution(check));
             if(report.finalizedAt()!=null)pages.small("Finalized: "+time(report.finalizedAt())+"  |  "+shown(report.finalizedBy()));
             if(pages.fallback)pages.small("Unsupported glyphs are printed as [U+codepoint] to preserve their identity.");
             pages.close();doc.save(out);
             if(out.size()>1_500_000)throw new ResponseStatusException(HttpStatus.CONFLICT,"El PDF supera el tamaño permitido. Revisa las notas antes de enviar.");
             return out.toByteArray();
         }catch(IOException ex){throw new IllegalStateException("Cannot create report PDF",ex);}
+    }
+    private static String attribution(ManagersNoteView.ChecklistView check){
+        if(!check.completed())return null;
+        if(check.managerId()!=null)return "Initials: "+shown(check.managerInitials())+"  |  Manager: "+shown(check.managerName())+
+            "  |  Recorded by: "+shown(check.author())+"  |  "+time(check.completedAt());
+        return "Initials: "+shown(check.initials())+"  |  "+shown(check.author())+"  |  "+time(check.completedAt());
     }
     private static String time(Instant instant){return instant==null?"—":TIME.format(instant);}
     private static String shown(String value){return value==null||value.isBlank()?"—":value;}
@@ -225,6 +222,16 @@ final class ManagersNoteDocuments {
             float height=body.size()*14+meta.size()*13+18;
             if(height<=500)ensure(height);
             paragraph(value);small(attribution);rule(36,559,y+3);y-=6;
+        }
+        void closingHeading(String value,List<ManagersNoteView.ChecklistView> closing)throws IOException{
+            // The count and first complete checklist row must stay with their section title.
+            float needed=35+21;
+            if(!closing.isEmpty()){
+                var first=closing.get(0);String meta=attribution(first);
+                needed+=wrap(first.label(),10,365,bold).size()*14+(meta==null?0:wrap(meta,9,499,normal).size()*13)+16;
+            }
+            ensure(needed);heading(value);
+            small(closing.stream().filter(ManagersNoteView.ChecklistView::completed).count()+" of "+closing.size()+" completed");
         }
         void check(String label,boolean completed,String attribution)throws IOException{
             var titles=wrap(label,10,365,bold);
