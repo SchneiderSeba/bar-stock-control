@@ -57,7 +57,8 @@ final class ManagersNoteDocuments {
             if(sales.approvedPriorEmpty())pages.small("No orders for comparison date confirmed by an administrator.");
             int sectionNumber=2;
             for(var section:report.sections()){
-                pages.sectionHeading(String.format(Locale.ROOT,"%02d   %s",sectionNumber++,title(section.key())),section.responsible());
+                pages.sectionHeading(String.format(Locale.ROOT,"%02d   %s",sectionNumber++,title(section.key())),section.responsible(),
+                    section.notes().isEmpty()?null:section.notes().get(0));
                 if(section.notes().isEmpty())pages.paragraph("No notes recorded.");
                 for(var note:section.notes()){
                     pages.note(note.text(),"Initials: "+shown(note.initials())+"  |  "+shown(note.author())+"  |  "+time(note.updatedAt()));
@@ -185,8 +186,17 @@ final class ManagersNoteDocuments {
             fill(36,y-7,523,26,LIGHT);fill(36,y-7,3,26,GREEN);
             text(value,47,y+1,12,bold,GREEN);y-=28;
         }
-        void sectionHeading(String value,String responsible)throws IOException{
-            ensure(96);heading(value);small("Responsible: "+shown(responsible));
+        void sectionHeading(String value,String responsible,ManagersNoteView.NoteView first)throws IOException{
+            // Reserve room for the first ordinary note, preventing an orphan section title/owner.
+            // A long note still flows normally across pages, with its first lines beside the title.
+            String owner="Responsible: "+shown(responsible);
+            float needed=35+wrap(owner,9,523,normal).size()*13+8+24;
+            if(first!=null){
+                float noteHeight=wrap(first.text(),10,523,normal).size()*14+
+                    wrap("Initials: "+shown(first.initials())+"  |  "+shown(first.author())+"  |  "+time(first.updatedAt()),9,523,normal).size()*13+18;
+                needed+=noteHeight<=500?noteHeight:28;
+            }
+            ensure(Math.min(needed,560));heading(value);small(owner);
         }
         void salesState(String state,String updated)throws IOException{
             ensure(42);
@@ -221,7 +231,7 @@ final class ManagersNoteDocuments {
             var meta=attribution==null?List.<String>of():wrap(attribution,9,499,normal);
             float height=titles.size()*14+meta.size()*13+16;
             if(y-height<60){nextPage();heading("Closing Check List (continued)");}
-            fill(36,y+7-height,523,height,completed?LIGHT:NEUTRAL);
+            fill(36,y+10-height,523,height-3,completed?LIGHT:NEUTRAL);
             float baseline=y-3;
             for(String line:titles){text(line,48,baseline,10,bold,INK);baseline-=14;}
             y-=titles.size()*14;

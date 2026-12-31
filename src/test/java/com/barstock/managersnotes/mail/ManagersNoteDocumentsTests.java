@@ -67,6 +67,11 @@ class ManagersNoteDocumentsTests {
             for(String task:tasks)assertTrue(content.contains(task),task);
             assertTrue(content.contains("Closing Check List"));
             assertTrue(content.contains("6 of 6 completed"));
+            var firstPage=new PDFTextStripper();firstPage.setStartPage(1);firstPage.setEndPage(1);
+            var secondPage=new PDFTextStripper();secondPage.setStartPage(2);secondPage.setEndPage(2);
+            assertFalse(firstPage.getText(pdf).contains("04   Kitchen"));
+            assertTrue(secondPage.getText(pdf).contains("Kitchen"));
+            assertTrue(secondPage.getText(pdf).contains("Fictional operations note."));
         }
         String sample=System.getProperty("managers.pdf.samples");
         if(sample!=null){Path folder=Path.of(sample);Files.createDirectories(folder);Files.write(folder.resolve("multipage.pdf"),bytes);}
