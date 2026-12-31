@@ -11,7 +11,7 @@ type Delivery={id:string;recipient:string;subject:string;status:MailDeliveryStat
  sentBy:string|null;providerMessageId:string|null;deliveryStatus:DeliveryStatus|null;deliveryCheckedAt:string|null;deliveryAttemptedAt:string|null;deliveryErrorCode:string|null}
 type Panel=Omit<MailPanelIdentity,'deliveries'>&{salesState:string;filename:string;subject:string;pdfAvailable:boolean;canManage:boolean;sendDisabledReason:string|null;
  deliveryLookupAllowed:boolean;configRevision:number;deliveries:Delivery[]}
-type Preview={key:string;hash:string;url:string;filename:string}
+type Preview={key:string;hash:string;url:string;filename:string;blob:Blob;imageUrl?:string;page?:number;pageCount?:number}
 
 const errorText=(error:unknown)=>error instanceof Error?error.message:'No se pudo completar la operación.'
 const dateTime=(d:string|null)=>d?new Date(d).toLocaleString('es-IE',{timeZone:'Europe/Dublin'}):'—'
@@ -31,10 +31,10 @@ const sendErrorText=(code:string)=>({
  provider_uncertain:'Resend pudo haber recibido el correo. No reenviar.',
  transport_uncertain:'No se pudo confirmar la respuesta. No reenviar.'
 } as Record<string,string>)[code]||'Consulta el estado antes de intentar otra acción.'
-async function pdfBlob(path:string,hash:string){
+async function pdfBlob(path:string,hash:string,signal:AbortSignal){
  const headers=new Headers();supportHeaders(headers,path)
  if(isTestWorkspace())headers.set('X-BarStock-Workspace','demo')
- const response=await fetch('/api'+path+'/pdf?fingerprint='+encodeURIComponent(hash),{headers,credentials:'same-origin',cache:'no-store'})
+ const response=await fetch('/api'+path+'/pdf?fingerprint='+encodeURIComponent(hash),{headers,credentials:'same-origin',cache:'no-store',signal})
  if(!response.ok){
   if(response.status===401)window.dispatchEvent(new Event('session-expired'))
   const details=await response.json().catch(()=>({}))
@@ -55,11 +55,12 @@ export default function ManagersNotesEmail(props:Props){
  const panel=loaded?.key===key?loaded.panel:undefined
  const [recipientText,setRecipientText]=useState(''),[receipts,setReceipts]=useState<Record<string,string>>({})
  const [preview,setPreview]=useState<Preview>(),[confirmed,setConfirmed]=useState(false)
+ const previewRequest=useRef<AbortController|undefined>(undefined)
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[status,setStatus]=useState(''),[reload,setReload]=useState(0)
  const currentPreview=preview?.key===key&&preview.hash===panel?.fingerprint?preview:undefined
  const pending=panel?remainingRecipients(panel):[]
  const current=panel!==undefined&&panel.reportId===props.reportId&&panel.reportRevision===props.revision&&panel.reportState===props.state
- const sendEnabled=panel!==undefined&&readyToSend(panel,props.reportId,props.revision,props.state,currentPreview?.hash??null,confirmed)&&!busy
+ const sendEnabled=panel!==undefined&&readyToSend(panel,props.reportId,props.revision,props.state,currentPreview?.imageUrl?currentPreview.hash:null,confirmed)&&!busy
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false}},[])
  useEffect(()=>{
   let active=true;const controller=new AbortController()
@@ -73,7 +74,8 @@ export default function ManagersNotesEmail(props:Props){
  useEffect(()=>{
   function salesUpdated(event:Event){
    const detail=(event as CustomEvent<{locationId:number;date:string}>).detail
-   if(detail?.locationId===props.locationId&&detail.date===props.date&&!busyRef.current){
+   if(detail?.locationId===props.locationId&&detail.date===props.date&&(!busyRef.current||previewRequest.current)){
+    previewRequest.current?.abort()
     // Toast has a separate persisted revision. Invalidate the PDF/confirmation when its snapshot changes.
     preserveRecipientsFor.current=key;setConfirmed(false);setPreview(undefined);setReload(n=>n+1)
    }
@@ -81,11 +83,13 @@ export default function ManagersNotesEmail(props:Props){
   window.addEventListener('barstock:managers-sales-updated',salesUpdated)
   return()=>window.removeEventListener('barstock:managers-sales-updated',salesUpdated)
  },[key,props.locationId,props.date])
- useEffect(()=>()=>{if(preview?.url)URL.revokeObjectURL(preview.url)},[preview])
+ useEffect(()=>()=>{previewRequest.current?.abort()},[key])
+ useEffect(()=>()=>{if(preview?.url)URL.revokeObjectURL(preview.url)},[preview?.url])
+ useEffect(()=>()=>{if(preview?.imageUrl)URL.revokeObjectURL(preview.imageUrl)},[preview?.imageUrl])
  function stillCurrent(target:string){return mounted.current&&latestKey.current===target}
  async function action(run:(target:string)=>Promise<void>){
   if(busyRef.current)return;busyRef.current=true;setBusy(true);setError('');setStatus('')
-  try{await run(key)}catch(e){if(stillCurrent(key))setError(errorText(e))}
+  try{await run(key)}catch(e){if(stillCurrent(key)&&!(e instanceof DOMException&&e.name==='AbortError'))setError(errorText(e))}
   finally{busyRef.current=false;if(mounted.current)setBusy(false)}
  }
  async function refreshPanel(target:string){
@@ -93,13 +97,49 @@ export default function ManagersNotesEmail(props:Props){
   if(stillCurrent(target)){setLoaded({key:target,panel:value});setConfirmed(false);setPreview(undefined);setRecipientText(value.recipients.join('\n'))}
  }
  function refresh(){preserveRecipientsFor.current=undefined;setConfirmed(false);setPreview(undefined);setReload(n=>n+1)}
+ async function displayPage(snapshot:Preview,page:number,signal:AbortSignal){
+  const rendering=new AbortController()
+  const cancel=()=>rendering.abort()
+  signal.addEventListener('abort',cancel,{once:true})
+  const timeout=window.setTimeout(cancel,30_000)
+  try{
+   const {renderPdfPage}=await import('./managersPdfPreview')
+   if(signal.aborted||rendering.signal.aborted)throw new DOMException('Vista previa cancelada.','AbortError')
+   const result=await renderPdfPage(snapshot.blob,page,rendering.signal)
+   if(signal.aborted||!stillCurrent(snapshot.key))return
+   const imageUrl=URL.createObjectURL(result.image)
+   setPreview({...snapshot,imageUrl,page:result.page,pageCount:result.pageCount})
+  }catch(e){
+   if(signal.aborted)throw new DOMException('Vista previa cancelada.','AbortError')
+   throw new Error('No se pudo generar la imagen del informe. Puedes descargar el PDF original o intentar abrir la vista previa otra vez.',{cause:e})
+  }finally{window.clearTimeout(timeout);signal.removeEventListener('abort',cancel)}
+ }
  function viewPdf(){
   if(!panel||!current||!panel.pdfAvailable)return
   const hash=panel.fingerprint,filename=panel.filename
   void action(async target=>{
    setConfirmed(false);setPreview(undefined)
-   const blob=await pdfBlob(path,hash)
-   if(stillCurrent(target))setPreview({key:target,hash,url:URL.createObjectURL(blob),filename})
+   previewRequest.current?.abort()
+   const controller=new AbortController();previewRequest.current=controller
+   try{
+    const blob=await pdfBlob(path,hash,controller.signal)
+    if(controller.signal.aborted||!stillCurrent(target))return
+    const snapshot={key:target,hash,url:URL.createObjectURL(blob),filename,blob}
+    // Keep the original downloadable even if the device cannot rasterize it.
+    setPreview(snapshot)
+    await displayPage(snapshot,1,controller.signal)
+   }finally{if(previewRequest.current===controller)previewRequest.current=undefined}
+  })
+ }
+ function changePreviewPage(page:number){
+  if(!currentPreview?.pageCount||page<1||page>currentPreview.pageCount)return
+  const snapshot=currentPreview
+  void action(async ()=>{
+   setConfirmed(false)
+   previewRequest.current?.abort()
+   const controller=new AbortController();previewRequest.current=controller
+   try{await displayPage(snapshot,page,controller.signal)}
+   finally{if(previewRequest.current===controller)previewRequest.current=undefined}
   })
  }
  function configure(){
@@ -157,14 +197,19 @@ export default function ManagersNotesEmail(props:Props){
   {status&&<p className="managers-mail-notice" role="status">{status}</p>}
   {!panel&&!error&&<p role="status">Cargando estado del informe…</p>}
   {panel&&<>
-   <div className="managers-mail-actions"><button className="secondary" disabled={busy||!current||!panel.pdfAvailable} onClick={viewPdf}>Vista previa PDF</button>
+   <div className="managers-mail-actions"><button className="secondary" disabled={busy||!current||!panel.pdfAvailable} onClick={viewPdf}>Vista previa del informe</button>
     {currentPreview&&<a className="secondary" href={currentPreview.url} download={currentPreview.filename}>Descargar PDF</a>}
     {!panel.pdfAvailable&&<small>Guarda el borrador para generar su PDF.</small>}
    </div>
    {panel.salesState!=='FINAL'&&<p className="section-copy">El PDF señala expresamente las ventas provisionales o no disponibles. El correo se habilita con ventas finales.</p>}
    {currentPreview&&<div className="managers-mail-preview"><div className="managers-mail-actions"><strong>{currentPreview.filename}</strong>
     <button className="secondary" disabled={busy} onClick={()=>{setPreview(undefined);setConfirmed(false)}}>Cerrar vista previa</button></div>
-    <iframe src={currentPreview.url} title="Vista previa del Managers Notes diario"/>
+    {currentPreview.imageUrl?<><div className="managers-mail-page-nav" aria-label="Páginas del informe">
+     <button className="secondary" disabled={busy||currentPreview.page===1} onClick={()=>changePreviewPage(currentPreview.page!-1)}>Anterior</button>
+     <span role="status">Página {currentPreview.page} de {currentPreview.pageCount}</span>
+     <button className="secondary" disabled={busy||currentPreview.page===currentPreview.pageCount} onClick={()=>changePreviewPage(currentPreview.page!+1)}>Siguiente</button>
+    </div><img className="managers-mail-page-image" src={currentPreview.imageUrl} alt={'Managers Notes del '+props.date+', página '+currentPreview.page+' de '+currentPreview.pageCount}/></>:
+    busy&&<p role="status">Generando imagen del informe…</p>}
    </div>}
    {panel.canManage&&<>
     <div className="managers-mail-config">
@@ -183,7 +228,7 @@ export default function ManagersNotesEmail(props:Props){
      {panel.sendDisabledReason&&<p className="managers-mail-notice">{panel.sendDisabledReason}</p>}
      {recipientChanged&&<p className="managers-mail-notice">Guarda o descarta los cambios de destinatarios y revisa el PDF antes de enviar.</p>}
      {panel.canSend&&pending.length>0&&<label className="managers-mail-confirm"><input type="checkbox" checked={confirmed}
-      disabled={busy||!current||!currentPreview||recipientChanged} onChange={e=>setConfirmed(e.target.checked)}/>
+      disabled={busy||!current||!currentPreview?.imageUrl||recipientChanged} onChange={e=>setConfirmed(e.target.checked)}/>
       He revisado el PDF y autorizo el envío real a todos los destinatarios pendientes que figuran arriba.</label>}
      <div className="managers-mail-actions"><button className="primary" disabled={!sendEnabled||recipientChanged}
       onClick={sendReports}>Enviar reporte por email</button></div>

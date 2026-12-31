@@ -6,7 +6,8 @@
 .managers-mail-head .section-copy{margin-top:5px}
 .managers-mail-actions a{text-decoration:none;display:inline-flex}
 .managers-mail-config,.managers-mail-send,.managers-mail-preview,.managers-mail-delivery{border:1px solid var(--border);border-radius:var(--radius);padding:12px;display:grid;gap:10px;min-width:0}
-.managers-mail-preview iframe{height:min(68vh,750px);width:100%;border:1px solid var(--border);background:#fff;border-radius:6px}
+.managers-mail-page-image{display:block;width:100%;height:auto;max-width:980px;margin:0 auto;border:1px solid var(--border);background:#fff;border-radius:6px}
+.managers-mail-page-nav{display:flex;justify-content:center;align-items:center;gap:12px;flex-wrap:wrap;font-size:.85rem}
 .managers-mail-config label,.managers-mail-delivery label{display:grid;gap:5px}
 .managers-mail-config textarea,.managers-mail-delivery input{width:100%;min-width:0;box-sizing:border-box;padding:8px;border:1px solid var(--border);border-radius:6px;background:var(--field);color:var(--text);font:inherit}
 .managers-mail-config textarea{resize:vertical}
@@ -22,4 +23,4 @@
 .managers-mail-delivery small,.managers-mail-actions small{color:var(--muted)}
 .managers-mail-badge{align-self:start;border-radius:6px;padding:5px 8px;color:var(--accent);background:var(--accent-tint);font-size:.8rem}
 .managers-mail-badge.sending,.managers-mail-badge.uncertain{color:var(--warn);background:var(--warn-tint)}
-@media(max-width:520px){.managers-mail-send dl{grid-template-columns:1fr}.managers-mail-preview iframe{height:60vh}}
+@media(max-width:520px){.managers-mail-send dl{grid-template-columns:1fr} .managers-mail-page-nav{gap:6px}}

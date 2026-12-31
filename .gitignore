@@ -11,3 +11,5 @@ data/
 .tools/
 .m2/
 frontend/.npm-cache/
+
+frontend/public/pdfjs-fonts/
