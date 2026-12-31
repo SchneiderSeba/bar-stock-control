@@ -24,6 +24,12 @@ export function spreadsheetRows(person:RosterPerson,days:string[],draft:PlanDraf
   }))
 }
 
+/** Render a locale-independent 24-hour clock; numeric mobile keyboards can enter HHmm. */
+export function clockInput(raw:string){
+  const digits=raw.replace(/\D/g,'').slice(0,4)
+  return digits.length>2?digits.slice(0,2)+':'+digits.slice(2):digits
+}
+
 /** The server remains authoritative for Dublin DST, conflicts and versions. Never infer +1. */
 export function validatePlanDraft(draft:PlanDraft):string|undefined {
   const time=/^(?:[01]\d|2[0-3]):[0-5]\d$/

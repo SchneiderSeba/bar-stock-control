@@ -1,6 +1,6 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {planDraft,planInput,samePlanSlot,spreadsheetRows,validatePlanDraft} from '../src/rosterSpreadsheet.ts'
+import {clockInput,planDraft,planInput,samePlanSlot,spreadsheetRows,validatePlanDraft} from '../src/rosterSpreadsheet.ts'
 import {weeklyRoster} from '../src/weeklyRoster.ts'
 import {saveAndRefreshShift} from '../src/shiftSave.ts'
 
@@ -49,3 +49,7 @@ test('ambiguous planned writes require reload and never repeat an unacknowledged
  assert.deepEqual(result,{status:'write-failed',message:'Connection interrupted',retryRequiresReload:true})
  assert.equal(writes,1);assert.equal(refreshes,0)
 })
+
+ test('numeric clock entry remains 24-hour and permits partial input before validation',()=>{
+  assert.equal(clockInput('1'),'1');assert.equal(clockInput('17'),'17');assert.equal(clockInput('173'),'17:3');assert.equal(clockInput('1730'),'17:30');assert.equal(clockInput('00:15'),'00:15');assert.equal(clockInput('2400'),'24:00');assert.ok(validatePlanDraft({...planDraft(1,'2026-12-31'),start:clockInput('2400'),end:'23:00'}))
+ })

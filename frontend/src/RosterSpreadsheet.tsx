@@ -1,7 +1,7 @@
 import {Fragment, useEffect, useRef} from 'react'
 import {calendarDate} from './businessCalendar'
 import {plannedHours, type RosterPerson} from './weeklyRoster'
-import {planDraft, samePlanSlot, spreadsheetRows, validatePlanDraft, type PlanDraft} from './rosterSpreadsheet'
+import {clockInput, planDraft, samePlanSlot, spreadsheetRows, validatePlanDraft, type PlanDraft} from './rosterSpreadsheet'
 import type {ShiftWriteResult} from './shiftSave'
 import './roster-spreadsheet.css'
 
@@ -22,10 +22,10 @@ export default function RosterSpreadsheet(p:Props){
   const refreshFailed=p.result?.status==='refresh-failed'
   const needsReload=p.result?.status==='write-failed'&&p.result.retryRequiresReload
   return <>
-    <p className="roster-sheet-help">Edita Inicio / Fin directamente y guarda cada intervalo. Marca +1 si termina al día siguiente. Usa Tab para cambiar de celda. Las horas registradas se siguen editando desde Calendario.</p>
+    <p className="roster-sheet-help">Edita Inicio / Fin (HH:mm, 24 h; escribe 1730 para 17:30) y guarda cada intervalo. Marca +1 si termina al día siguiente. Usa Tab para cambiar de celda. Las horas registradas se siguen editando desde Calendario.</p>
     {p.draft&&<div className="roster-sheet-status" role="status">Editando {p.rows.find(r=>r.id===p.draft?.employeeId)?.name} · {longDate.format(calendarDate(p.draft.day))}. Guarda o cancela para editar otro turno.</div>}
     <div className="roster-scroll roster-sheet-scroll" role="region" aria-label="Planilla quincenal de horarios, desplazable" tabIndex={0} aria-busy={p.loading}>
-      <table className="roster-sheet-table" style={{minWidth:180+p.days.length*212}}>
+      <table className="roster-sheet-table" style={{minWidth:180+p.days.length*160}}>
         <caption className="roster-sr-only">Planificación quincenal de horarios con inicio y fin, del {p.days[0]} al {p.days[p.days.length-1]}</caption>
         <colgroup><col className="roster-sheet-person"/>{p.days.map(day=><Fragment key={day}><col className="roster-sheet-time"/><col className="roster-sheet-time"/></Fragment>)}</colgroup>
         <thead>
@@ -55,17 +55,17 @@ export default function RosterSpreadsheet(p:Props){
               if(!showPair||!p.known)return <Fragment key={day}><td className={cls}>{!p.known&&index===0?'—':''}</td><td className={cls+' roster-sheet-day-end'}>{!p.known&&index===0?'—':''}</td></Fragment>
               return <Fragment key={day}>
                 <td className={cls}>
-                  <input aria-label={`Inicio: ${label}`} type="time" step={60} value={value.start} disabled={disabled}
-                    ref={editing&&!existing?additionalStart:undefined} onChange={event=>set({start:event.target.value})} onKeyDown={keyPress}/>
-                  {existing?.note&&!editing&&<small className="roster-sheet-note" title={existing.note}>{existing.note}</small>}
-                  {!editing&&existing&&<button type="button" className="roster-sheet-text-btn" disabled={disabled} aria-label={`Editar nota: ${label}`} onClick={()=>p.open(initial)}>Nota</button>}
+                  <input aria-label={`Inicio: ${label}`} className="roster-sheet-clock" type="text" inputMode="numeric" placeholder="HH:mm" maxLength={5} value={value.start} disabled={disabled}
+                    ref={editing&&!existing?additionalStart:undefined} onChange={event=>set({start:clockInput(event.target.value)})} onKeyDown={keyPress}/>
+
+                  {!editing&&existing&&<button type="button" className="roster-sheet-text-btn" disabled={disabled} title={existing.note||'Editar intervalo o nota'} aria-label={`Editar nota: ${label}`} onClick={()=>p.open(initial)}>{existing.note?'Nota':'Editar'}</button>}
                 </td>
                 <td className={cls+' roster-sheet-day-end'}>
-                  <input aria-label={`Fin: ${label}`} type="time" step={60} value={value.end} disabled={disabled} onChange={event=>set({end:event.target.value})} onKeyDown={keyPress}/>
-                  <label className="roster-sheet-overnight"><input aria-label={`Termina al día siguiente: ${label}`} type="checkbox" checked={value.overnight} disabled={disabled} onChange={event=>set({overnight:event.target.checked})}/> +1</label>
+                  <input aria-label={`Fin: ${label}`} className="roster-sheet-clock" type="text" inputMode="numeric" placeholder="HH:mm" maxLength={5} value={value.end} disabled={disabled} onChange={event=>set({end:clockInput(event.target.value)})} onKeyDown={keyPress}/>
+                  {editing?<label className="roster-sheet-overnight"><input aria-label={`Termina al día siguiente: ${label}`} type="checkbox" checked={value.overnight} disabled={disabled} onChange={event=>set({overnight:event.target.checked})}/> +1</label>:value.overnight?<small className="roster-sheet-overnight" title="Termina al día siguiente">+1</small>:null}
                   {!editing&&<div className="roster-sheet-actions">
-                    {canAdd&&person.active===true&&<button type="button" className="roster-sheet-text-btn" aria-label={`Agregar otro intervalo: ${label}`} disabled={disabled} onClick={()=>{focusNew.current=true;p.open(planDraft(person.id,day))}}>+ Turno</button>}
-                    {existing&&<button type="button" className="roster-sheet-text-btn roster-delete-action" disabled={!canRemove||!!p.draft} aria-label={`Eliminar: ${label}`} onClick={()=>p.requestRemoval(initial)}>Eliminar</button>}
+                    {canAdd&&person.active===true&&<button type="button" className="roster-sheet-text-btn" aria-label={`Agregar otro intervalo: ${label}`} disabled={disabled} onClick={()=>{focusNew.current=true;p.open(planDraft(person.id,day))}} title="Agregar otro intervalo">+ Turno</button>}
+                    {existing&&<button type="button" className="roster-sheet-text-btn roster-delete-action" disabled={!canRemove||!!p.draft} aria-label={`Eliminar: ${label}`} title="Eliminar planificación" onClick={()=>p.requestRemoval(initial)}>×</button>}
                   </div>}
                   {editing&&<div className="roster-sheet-edit-actions">
                     <label className="roster-sheet-note-editor">Nota<input aria-label={`Nota: ${label}`} maxLength={250} value={value.note} disabled={disabled} onChange={event=>set({note:event.target.value})} onKeyDown={keyPress}/></label>
