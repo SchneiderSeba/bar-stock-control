@@ -15,10 +15,10 @@ export type RosterPerson = {
 
 /** Every row represents one employee, including inactive employees with historical entries.
  *  Undefined shift data is unknown; it must not be interpreted as zero hours. */
-export function weeklyRoster(week: string, shifts: ShiftEntry[] | undefined, employees: LaborEmployee[] | undefined, plans: PlannedShift[] | undefined) {
+export function weeklyRoster(week: string, shifts: ShiftEntry[] | undefined, employees: LaborEmployee[] | undefined, plans: PlannedShift[] | undefined, dayCount: 7|14 = 7) {
   const first = startOfWeek(week)
-  const days = Array.from({length: 7}, (_, index) => addDays(first, index))
-  const last = days[6]
+  const days = Array.from({length: dayCount}, (_, index) => addDays(first, index))
+  const last = days[days.length-1]
   const people = new Map((employees ?? []).map(person => [person.id, person]))
   const rows = new Map<number, RosterPerson>()
   const makeRow = (id: number, fallback: string) => {

@@ -1,23 +1,27 @@
 import {useCallback,useMemo,useRef,useState,type FormEvent} from 'react'
 import {Link} from 'react-router-dom'
-import {generalApi} from './api'
+import {ApiError,generalApi} from './api'
 import {addDays,businessToday,calendarDate,endOfMonth,euro,formatMonth,laborTotals,reviewTarget,startOfMonth,startOfWeek} from './businessCalendar'
 import {refreshAfterShiftWrite,saveAndRefreshShift,type ShiftWriteResult} from './shiftSave'
-import {plannedHours,plannedRange,rosterHours,weeklyRoster,type PlannedShift} from './weeklyRoster'
+import {plannedHours,plannedRange,rosterHours,weeklyRoster} from './weeklyRoster'
+import {planInput,validatePlanDraft,type PlanDraft} from './rosterSpreadsheet'
+import RosterSpreadsheet from './RosterSpreadsheet'
 import {plannedShiftsApi} from './plannedShiftsApi'
 import {useScopedRead} from './useScopedRead'
 import './general.css'
 import './weekly-roster.css'
 
-type PlanDraft = {employeeId:number;day:string;start:string;end:string;overnight:boolean;note:string;existing?:PlannedShift}
 type ShiftDraft = {day:string; employeeId:number; hours:string; note:string; locked?:boolean; existing?:boolean}
 const weekdays = ['Lun','Mar','Mié','Jue','Vie','Sáb','Dom']
 const dateLabel = new Intl.DateTimeFormat('es-ES',{day:'numeric',month:'short',timeZone:'UTC'})
 const longDate = new Intl.DateTimeFormat('es-ES',{weekday:'long',day:'numeric',month:'long',year:'numeric',timeZone:'UTC'})
+// An interrupted or conflicted write may already have reached the server; read before trying again.
+const planRequiresReload=(error:unknown)=>!(error instanceof ApiError)||error.status===409||error.status>=500
 
 export default function GeneralShifts(){
   const [weekDate,setWeekDate] = useState(businessToday)
   const [search,setSearch] = useState('')
+  const [rosterMode,setRosterMode] = useState<'calendar'|'sheet'>('calendar')
   const view = startOfMonth(weekDate)
   const [edit,setEdit] = useState<ShiftDraft|null>(null)
   const [planEdit,setPlanEdit] = useState<PlanDraft|null>(null)
@@ -39,15 +43,17 @@ export default function GeneralShifts(){
   // Account changes remount the app; switching workspace reloads the document.
   const employeeRead = useScopedRead('employees',generalApi.employees)
   const targetRead = useScopedRead(range,fetchTargets)
-  const planRange=week+'/'+addDays(week,6)
-  const fetchPlans=useCallback(()=>plannedShiftsApi.list(week,addDays(week,6)),[week])
+  const dayCount=rosterMode==='sheet'?14:7
+  const rosterEnd=addDays(week,dayCount-1)
+  const planRange=week+'/'+rosterEnd
+  const fetchPlans=useCallback(()=>plannedShiftsApi.list(week,rosterEnd),[week,rosterEnd])
   const planRead=useScopedRead(planRange,fetchPlans)
   const shifts=shiftRead.data, people=employeeRead.data, targets=targetRead.data
   const canEditShifts=shiftRead.status==='ready'&&employeeRead.status==='ready'
   const canEditTargets=targetRead.status==='ready'
   const canEditPlans=planRead.status==='ready'&&employeeRead.status==='ready'
   const rates = useMemo(() => new Map((people??[]).map(person => [person.id,person.hourlyCost])), [people])
-  const roster = useMemo(()=>weeklyRoster(week, shifts, people, planRead.data), [week,shifts,people,planRead.data])
+  const roster = useMemo(()=>weeklyRoster(week, shifts, people, planRead.data,dayCount), [week,shifts,people,planRead.data,dayCount])
   const query = search.trim().toLocaleLowerCase('es')
   const visibleRows = roster.rows.filter(row=>!query || (row.name+' '+(row.position??'')).toLocaleLowerCase('es').includes(query))
 
@@ -89,17 +95,20 @@ export default function GeneralShifts(){
     setPlanResult(result)
     if(result.status==='saved')openPlan(null)
   }
-  function savePlan(event:FormEvent){
-    event.preventDefault()
-    if(!planEdit||!canEditPlans||planResult?.status==='refresh-failed')return
-    const {day,employeeId,start,end,overnight,note,existing}=planEdit
-    const body={employeeId,startsAt:day+'T'+start,endsAt:(overnight?addDays(day,1):day)+'T'+end,note,version:existing?.version}
-    void run(()=>saveAndRefreshShift(()=>existing?plannedShiftsApi.update(existing.id,body):plannedShiftsApi.create(body),planRead.reload),handlePlanResult)
+  function savePlan(event?:FormEvent){
+    event?.preventDefault()
+    if(!planEdit||!canEditPlans||planResult?.status==='refresh-failed'||(planResult?.status==='write-failed'&&planResult.retryRequiresReload))return
+    const {existing,employeeId}=planEdit
+    if(people?.find(person=>person.id===employeeId)?.active!==true)return
+    const validation=validatePlanDraft(planEdit)
+    if(validation){setPlanResult({status:'write-failed',message:validation});return}
+    const body=planInput(planEdit)
+    void run(()=>saveAndRefreshShift(()=>existing?plannedShiftsApi.update(existing.id,body):plannedShiftsApi.create(body),planRead.reload,planRequiresReload),handlePlanResult)
   }
   function removePlan(){
-    if(!planEdit?.existing||!canEditPlans||!confirmRemoval||planResult?.status==='refresh-failed')return
+    if(!planEdit?.existing||!canEditPlans||!confirmRemoval||planResult?.status==='refresh-failed'||(planResult?.status==='write-failed'&&planResult.retryRequiresReload))return
     const plan=planEdit.existing
-    void run(()=>saveAndRefreshShift(()=>plannedShiftsApi.remove(plan),planRead.reload),handlePlanResult)
+    void run(()=>saveAndRefreshShift(()=>plannedShiftsApi.remove(plan),planRead.reload,planRequiresReload),handlePlanResult)
   }
 
   function handleTargetResult(result:ShiftWriteResult) {
@@ -161,14 +170,15 @@ export default function GeneralShifts(){
     return <div className="error" role="alert">{label}: {source.error}. {source.data===undefined?'Datos no disponibles.':'Se muestran los últimos datos confirmados.'} <button type="button" className="secondary" disabled={busy} onClick={source.retry}>Reintentar {label.toLowerCase()}</button></div>
   }
 
+  const planNeedsReload=planResult?.status==='write-failed'&&planResult.retryRequiresReload
   const savedWithoutRefresh = writeResult?.status === 'refresh-failed'
   return <div className="general-page roster-page">
     <div className="general-range">
-      <div className="roster-range-label"><h2>Horarios</h2><p>{dateLabel.format(calendarDate(week))} – {dateLabel.format(calendarDate(addDays(week,6)))} · {formatMonth(view)}</p></div>
+      <div className="roster-range-label"><h2>Horarios</h2><p>{dateLabel.format(calendarDate(week))} – {dateLabel.format(calendarDate(rosterEnd))} · {formatMonth(view)}</p></div>
       <div className="roster-nav">
-        <button className="ghost" disabled={busy||!!edit||!!planEdit} onClick={()=>selectWeek(addDays(weekDate,-7))}>← Anterior</button>
+        <button className="ghost" disabled={busy||!!edit||!!planEdit} onClick={()=>selectWeek(addDays(weekDate,-dayCount))}>← Anterior</button>
         <label><span className="roster-sr-only">Seleccionar fecha de semana</span><input aria-label="Seleccionar fecha de semana" type="date" disabled={busy||!!edit||!!planEdit} value={weekDate} onChange={event=>{if(event.target.value)selectWeek(event.target.value)}}/></label>
-        <button className="ghost" disabled={busy||!!edit||!!planEdit} onClick={()=>selectWeek(addDays(weekDate,7))}>Siguiente →</button>
+        <button className="ghost" disabled={busy||!!edit||!!planEdit} onClick={()=>selectWeek(addDays(weekDate,dayCount))}>Siguiente →</button>
         <button className="secondary" disabled={busy||!!edit||!!planEdit} onClick={()=>selectWeek(businessToday())}>Hoy</button>
       </div>
     </div>
@@ -195,9 +205,19 @@ export default function GeneralShifts(){
     </div>}
     <section className="card roster-panel">
       <div className="roster-panel-head">
-        <div><h3>Calendario semanal</h3><p className="section-copy">Planifica intervalos y registra las horas reales por empleado y día, sin mezclar ambos datos.</p></div>
-        <label className="roster-search">Buscar empleado o puesto<input type="search" value={search} onChange={event=>setSearch(event.target.value)} placeholder="Buscar…"/></label>
+        <div><h3>{rosterMode==='calendar'?'Calendario semanal':'Planilla quincenal de horarios'}</h3><p className="section-copy">Planifica intervalos y registra las horas reales por empleado y día, sin mezclar ambos datos.</p></div>
+        <div className="roster-view-switch" role="group" aria-label="Vista de horarios">
+          <button type="button" aria-pressed={rosterMode==='calendar'} disabled={busy||!!planEdit||!!edit} onClick={()=>setRosterMode('calendar')}>Calendario</button>
+          <button type="button" aria-pressed={rosterMode==='sheet'} disabled={busy||!!planEdit||!!edit} onClick={()=>setRosterMode('sheet')}>Planilla</button>
+        </div>
+        <label className="roster-search">Buscar empleado o puesto<input type="search" disabled={!!planEdit} value={search} onChange={event=>setSearch(event.target.value)} placeholder="Buscar…"/></label>
       </div>
+      {rosterMode==='sheet'?<RosterSpreadsheet days={roster.days} rows={visibleRows} today={today}
+        totals={day=>planRead.data?.filter(plan=>plan.startsAt.slice(0,10)===day).reduce((sum,plan)=>sum+plan.plannedMinutes,0)}
+        known={planRead.data!==undefined} ready={canEditPlans} busy={busy} loading={employeeRead.status==='loading'||planRead.status==='loading'}
+        draft={planEdit} result={planResult} confirmRemoval={confirmRemoval} open={openPlan} requestRemoval={value=>{openPlan(value);setConfirmRemoval(true)}} change={value=>{setPlanEdit(value);setPlanResult(null)}}
+        save={()=>savePlan()} remove={removePlan} confirm={setConfirmRemoval} refresh={()=>void run(()=>refreshAfterShiftWrite(planRead.reload),handlePlanResult)}
+        cancelAndReload={()=>{openPlan(null);planRead.retry()}} emptyMessage={query?'No hay empleados para esta búsqueda.':people===undefined?'Empleados no disponibles.':'No hay empleados activos ni turnos en esta quincena.'}/>:<>
       <div className="roster-legend">
         <span><i className="roster-key roster-key-planned"/> Planificado</span>
         <span><i className="roster-key roster-key-shift"/> Horas registradas</span>
@@ -251,14 +271,15 @@ export default function GeneralShifts(){
           </tbody>
         </table>
       </div>
+      </>}
       <p className="section-copy">Las horas planificadas corresponden al día de inicio ( +1 indica salida al día siguiente). No son fichajes y no alimentan propinas. Los totales incluyen a todos los empleados; no se estiman ventas.</p>
     </section>
-    {planEdit&&<div className="modal-backdrop">
+    {rosterMode==='calendar'&&planEdit&&<div className="modal-backdrop">
       <form className="modal labor-editor" role="dialog" aria-modal="true" aria-labelledby="plan-editor-title" onSubmit={savePlan}>
         <div className="modal-head"><h2 id="plan-editor-title">{planEdit.existing?'Editar planificación':'Planificar turno'} · {planEdit.day}</h2>
-          <button type="button" aria-label="Cerrar planificación" disabled={busy} onClick={()=>openPlan(null)}>×</button></div>
+          <button type="button" aria-label="Cerrar planificación" disabled={busy||planNeedsReload} onClick={()=>openPlan(null)}>×</button></div>
         {planResult?.status==='write-failed'&&<p className="error" role="alert">{planResult.message}</p>}
-        {planResult?.status==='refresh-failed'?<>
+        {planNeedsReload?<><p role="alert" className="error">La operación pudo haberse aplicado o el turno cambió. Recarga antes de volver a guardar.</p><button type="button" className="primary" disabled={busy} onClick={()=>{openPlan(null);planRead.retry()}}>Descartar y recargar planificación</button></>:planResult?.status==='refresh-failed'?<>
           <p className="error" role="status">La operación se guardó, pero no se pudo actualizar la planificación. {planResult.message}</p>
           <button type="button" className="primary" disabled={busy} onClick={()=>void run(()=>refreshAfterShiftWrite(planRead.reload),handlePlanResult)}>Reintentar actualización</button>
         </>:<>

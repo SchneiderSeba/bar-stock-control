@@ -1,0 +1,39 @@
+.roster-view-switch { display:inline-flex; gap:4px; background:var(--field); border:1px solid var(--border); border-radius:var(--radius); padding:3px; align-self:end; }
+.roster-view-switch button { min-height:32px; border:1px solid transparent; border-radius:6px; background:transparent; color:var(--muted); padding:5px 12px; font-size:.8rem; cursor:pointer; }
+.roster-view-switch button[aria-pressed=true] { border-color:var(--accent); color:var(--text); background:var(--accent-tint); font-weight:700; }
+.roster-view-switch button:disabled { opacity:.58; cursor:not-allowed; }
+.roster-sheet-help,.roster-sheet-status { margin:10px 0; color:var(--muted); font-size:.78rem; }
+.roster-sheet-status { border-left:3px solid var(--accent); padding:7px 10px; background:var(--accent-tint); color:var(--text); }
+.roster-sheet-table { border-collapse:separate; border-spacing:0; table-layout:fixed; width:100%; min-width:1540px; color:var(--text); font-size:.75rem; }
+.roster-sheet-table col.roster-sheet-person { width:180px; }
+.roster-sheet-table col.roster-sheet-time { width:80px; }
+.roster-sheet-table :is(th,td) { text-align:center; border:0; border-right:1px solid var(--border); border-bottom:1px solid var(--border); padding:5px; background:var(--surface); vertical-align:top; }
+.roster-sheet-table .roster-sheet-day-end { border-right:2px solid var(--border); }
+.roster-sheet-table thead th { position:sticky; z-index:3; background:var(--raised); font-weight:600; height:32px; line-height:22px; white-space:nowrap; }
+.roster-sheet-table thead tr:first-child th { top:0; }
+.roster-sheet-table thead tr:nth-child(2) th { top:32px; color:var(--muted); font-size:.7rem; }
+.roster-sheet-table th.roster-sheet-name { position:sticky; left:0; z-index:2; text-align:left; background:var(--raised); overflow-wrap:anywhere; white-space:normal; }
+.roster-sheet-table thead th.roster-sheet-name { z-index:4; }
+.roster-sheet-table .roster-sheet-name strong,.roster-sheet-table .roster-sheet-name small { display:block; }
+.roster-sheet-table .roster-sheet-name small { font-size:.67rem; font-weight:400; color:var(--muted); margin-top:3px; }
+.roster-sheet-table .roster-sheet-today { box-shadow:inset 0 3px var(--accent); }
+.roster-sheet-table .roster-sheet-off { background:var(--raised); }
+.roster-sheet-table .roster-sheet-current { background:var(--field); }
+.roster-sheet-table .roster-sheet-confirmed { background:var(--accent-tint); }
+.roster-sheet-table .roster-sheet-editing { box-shadow:inset 0 0 0 1px var(--accent); }
+.roster-sheet-table .roster-sheet-total :is(th,td) { background:var(--raised); font-weight:600; }
+.roster-sheet-table .roster-sheet-employee tr:last-child :is(th,td) { border-bottom:2px solid var(--border); }
+.roster-page .roster-sheet-table .roster-sheet-clock,.roster-page .roster-sheet-table input:not([type]) { box-sizing:border-box; width:100%; min-width:0; font-size:.75rem; font-variant-numeric:tabular-nums; min-height:27px; padding:3px; border:1px solid var(--border); background:var(--field); color:var(--text); border-radius:5px; }
+.roster-page .roster-sheet-clock { text-align:center; }
+.roster-page .roster-sheet-table input:disabled { opacity:.66; cursor:not-allowed; }
+.roster-sheet-table .roster-sheet-overnight { display:flex; align-items:center; justify-content:center; gap:4px; color:var(--muted); margin:4px 0 1px; font-size:.7rem; }
+.roster-sheet-table .roster-sheet-overnight input { width:auto; min-height:0; margin:0; }
+.roster-sheet-note-editor { display:grid; gap:3px; margin-top:5px; font-size:.67rem; color:var(--muted); }
+.roster-sheet-actions { display:flex; flex-wrap:wrap; gap:2px; justify-content:center; }
+.roster-page .roster-sheet-text-btn { color:var(--muted); font-size:.65rem; background:transparent; border:0; padding:3px; min-height:22px; cursor:pointer; white-space:normal; }
+.roster-page .roster-sheet-text-btn:disabled { opacity:.5; cursor:not-allowed; }
+.roster-sheet-edit-actions { display:grid; gap:4px; margin-top:4px; overflow-wrap:anywhere; }
+.roster-page .roster-sheet-edit-actions button { min-height:27px; padding:4px; white-space:normal; font-size:.67rem; }
+.roster-sheet-hint { color:var(--muted); font-size:.65rem; }
+.roster-sheet-error { color:var(--danger); font-size:.68rem; }
+@media(max-width:600px){.roster-sheet-table col.roster-sheet-person {width:125px}.roster-view-switch {width:100%;justify-content:center}.roster-view-switch button{flex:1}}
