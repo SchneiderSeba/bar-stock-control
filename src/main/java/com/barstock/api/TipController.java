@@ -39,7 +39,7 @@ public class TipController {
     @PostMapping("/employees")
     @ResponseStatus(HttpStatus.CREATED)
     public TipEmployee createEmployee(@Valid @RequestBody EmployeeInput input) {
-        return employees.create(input.name(), input.team(), input.active(), null);
+        return employees.create(input.name(), input.team(), input.active(), null).employee();
     }
 
     @PutMapping("/employees/{id}")

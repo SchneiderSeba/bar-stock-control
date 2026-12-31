@@ -59,3 +59,8 @@ La migración puede generar usuarios sin dirección de email: el identificador d
 ### V17: catálogo de puestos
 
 Después de V16, aplicar `database/multi-tenant/employee-positions.sql` en mantenimiento como propietario, primero en la copia restaurada. La migración normaliza las tres equivalencias autorizadas y preserva los puestos desconocidos en `legacy_position`, agrega controles SQL en ambos esquemas y no cambia el rol, datos de cuenta, relaciones ni políticas RLS. El catálogo no determina permisos. Consultar [Empleados](../empleados/README.md#catálogo-cerrado-de-puestos-v17).
+
+
+### Alta de empleado con email
+
+El alta de una ficha real con email por `COMPANY_ADMIN` puede generar ahora el acceso en la misma transacción. `EmployeeAccounts.provisionEmail` revalida el actor y empresa mientras están bloqueados, rechaza soporte MASTER, demo y solicitudes ordinarias en el alta automática, normaliza el login y asigna `COMPANY_ADMIN` únicamente al sector Management; los demás son `EMPLOYEE`. No hay cambios en los flujos explícitos existentes de soporte MASTER. La contraseña temporal generada criptográficamente se devuelve una única vez, con cambio inicial obligatorio, y no se conserva en registros ni auditoría. Unicidad global y FK del tenant protegen duplicados y vínculos; no se fusiona ni modifica una identidad existente por coincidencia de email. Consulte [Empleados](../empleados/README.md#alta-con-email-y-credencial-temporal). No requiere migración.

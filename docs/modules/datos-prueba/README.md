@@ -56,3 +56,5 @@ Los datos de Managers Notes incluyen configuración local, documentos y entregas
 V16: cada ficha de empleado generada tiene un usuario sintético `EMPLOYEE` vinculado e inactivo en la misma base de prueba. No tiene contraseña utilizable. Las operaciones administrativas de configuración de credenciales, vinculación y rol se prohíben en demo. El borrado demo elimina fichas antes de sus cuentas y no toca las identidades o registros reales.
 
 Managers Notes: el checklist sintético inicial selecciona a Robin Demo (Management) por ID y conserva iniciales/nombre y atribución de la cuenta de prueba. No depende de una ficha ni identidad real de la empresa.
+
+En multiempresa, las altas con email que emitirían una credencial real se rechazan en demo; las fichas sin email siguen creando solamente placeholders sintéticos inactivos. No se envían correos desde el flujo de empleados.

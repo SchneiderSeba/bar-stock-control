@@ -8,6 +8,7 @@ import java.util.Optional;
 public interface UserRepository extends JpaRepository<AppUser, Long> {
     java.util.List<AppUser> findAllByCompanyId(Long companyId);
     Optional<AppUser> findByEmail(String email);
+    boolean existsByEmailIgnoreCase(String email);
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u from AppUser u where u.id=:id")
     Optional<AppUser> lockById(@Param("id") long id);

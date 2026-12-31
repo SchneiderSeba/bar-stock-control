@@ -4,6 +4,9 @@ import com.barstock.demo.WorkspaceDataSource;
 import com.barstock.model.*;
 import com.barstock.repository.*;
 import org.springframework.http.HttpStatus;
+import org.springframework.dao.DataIntegrityViolationException;
+import java.security.SecureRandom;
+import com.barstock.orders.OrderMail;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -24,6 +27,7 @@ public class EmployeeAccounts {
     private final BarLocationRepository locations;
     private final JdbcTemplate db;
     private final PasswordEncoder passwords;
+    private final SecureRandom random=new SecureRandom();
     public EmployeeAccounts(Companies companies, CompanyAccounts lifecycle, WorkspaceDataSource workspace,
                             TipEmployeeRepository employees, UserRepository users, BarLocationRepository locations,
                             JdbcTemplate db, PasswordEncoder passwords){
@@ -32,6 +36,10 @@ public class EmployeeAccounts {
     }
     public record AccountView(Long id,String login,String role,boolean active,boolean mustChangePassword,boolean placeholder,boolean managementEligible){}
     public record ProfileView(Long id,String name,String position,TipEmployee.Sector sector,TipEmployee.Team team,String location){}
+    /** Returned only by the committed create operation, never persisted or included in account reads. */
+    public record TemporaryCredentials(Long accountId,String login,String role,boolean active,String temporaryPassword){
+        @Override public String toString(){return "[one-time employee credentials]";}
+    }
 
     /** Serialize all identity/profile transitions in a company, before acquiring any employee/account lock. */
     public void lockCompany(){
@@ -50,9 +58,31 @@ public class EmployeeAccounts {
         var scope=TenantContext.current();if(scope!=null)u.setCompanyId(scope.companyId());
         return users.saveAndFlush(u).getId();
     }
+    public boolean emailProvisioningEnabled(){return companies.enabled();}
+    /** This must run inside the same transaction as the employee insert. Only a live company admin can issue credentials. */
+    @Transactional(propagation=org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public TemporaryCredentials provisionEmail(String name,String rawEmail,TipEmployee.Sector sector,boolean active){
+        var scope=TenantContext.current();
+        if(scope==null||scope.master()||workspace.isDemo()||!companies.enabled())throw forbidden();
+        scope=requireAdmin(); // Revalidate active company, role, first password and session version while locked.
+        String login=rawEmail==null?"":rawEmail.strip().toLowerCase(Locale.ROOT);
+        if(!OrderMail.validEmail(login)||login.codePoints().anyMatch(Character::isWhitespace))throw bad("Introduce un email válido para el acceso.");
+        // The global identity key is unique; never disclose the owner of a conflicting identity or reset it.
+        if(users.existsByEmailIgnoreCase(login))throw emailConflict();
+        byte[] entropy=new byte[24];random.nextBytes(entropy);
+        String temporary=Base64.getUrlEncoder().withoutPadding().encodeToString(entropy);
+        Arrays.fill(entropy,(byte)0);
+        AppUser u=new AppUser();u.setName(name.substring(0,Math.min(120,name.length())));u.setEmail(login);
+        u.setCompanyId(scope.companyId());u.setRole(sector==TipEmployee.Sector.MANAGERS?"COMPANY_ADMIN":"EMPLOYEE");
+        u.setPasswordHash(passwords.encode(temporary));u.setMustChangePassword(true);u.setActive(active);
+        try{users.saveAndFlush(u);}catch(DataIntegrityViolationException ex){throw emailConflict();}
+        audit(scope,u,"PROVISION_EMPLOYEE_EMAIL","Employee account provisioned with temporary credential");
+        return new TemporaryCredentials(u.getId(),u.getEmail(),u.getRole(),u.isActive(),temporary);
+    }
+    private static ResponseStatusException emailConflict(){return conflict("Email no disponible. Revisa las cuentas y fichas existentes; no se modificó ninguna contraseña.");}
     public static boolean placeholder(AppUser u){return !u.isActive()&&u.getPasswordHash().startsWith("{unusable}");}
-    private static boolean eligible(TipEmployee e){return e.getSector()==TipEmployee.Sector.MANAGERS&&e.getTeam()==TipEmployee.Team.MANAGER;}
-    private static boolean management(TipEmployee.Team team,TipEmployee.Sector sector){return sector==TipEmployee.Sector.MANAGERS&&team==TipEmployee.Team.MANAGER;}
+    private static boolean eligible(TipEmployee e){return e.getSector()==TipEmployee.Sector.MANAGERS;}
+    private static boolean management(TipEmployee.Sector sector){return sector==TipEmployee.Sector.MANAGERS;}
     private AppUser linked(TipEmployee e,boolean lock){
         if(e.getUserId()==null)throw conflict("El empleado todavía no tiene una cuenta vinculada.");
         var scope=TenantContext.current();
@@ -78,7 +108,7 @@ public class EmployeeAccounts {
     public void beforeUpdate(TipEmployee e,TipEmployee.Team team,TipEmployee.Sector sector,boolean active){
         if(e.getUserId()==null)return;
         AppUser u=linked(e,true);
-        if("COMPANY_ADMIN".equals(u.getRole())&&!management(team,sector))throw conflict("Retira primero el rol administrador de esta cuenta.");
+        if("COMPANY_ADMIN".equals(u.getRole())&&!management(sector))throw conflict("Retira primero el rol administrador de esta cuenta.");
         if(e.isActive()&&!active&&u.isActive()){
             if(companies.enabled()&&!workspace.isDemo()){
                 var scope=requireAdmin();retainAdmin(scope,u);audit(scope,u,"DEACTIVATE_EMPLOYEE_ACCOUNT","Employee profile deactivated");
