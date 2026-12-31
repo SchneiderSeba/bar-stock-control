@@ -1,5 +1,5 @@
 export type ShiftWriteResult =
-  | {status: 'write-failed'; message: string}
+  | {status: 'write-failed'; message: string; retryRequiresReload?:boolean}
   | {status: 'saved'}
   | {status: 'refresh-failed'; message: string}
 
@@ -19,11 +19,12 @@ export async function refreshAfterShiftWrite(refresh: () => Promise<unknown>): P
 export async function saveAndRefreshShift(
   write: () => Promise<unknown>,
   refresh: () => Promise<unknown>,
+  requiresReload?: (error:unknown)=>boolean,
 ): Promise<ShiftWriteResult> {
   try {
     await write()
   } catch (error) {
-    return {status: 'write-failed', message: message(error, 'No se pudo guardar')}
+    return {status: 'write-failed', message: message(error, 'No se pudo guardar'), ...(requiresReload?.(error)?{retryRequiresReload:true}:{})}
   }
   return refreshAfterShiftWrite(refresh)
 }
