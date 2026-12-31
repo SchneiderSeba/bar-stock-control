@@ -1,5 +1,5 @@
 export type Supplier={id:number;name:string;contactName?:string;email?:string;phone?:string;taxId?:string}
-export type User={id:number;name:string;email:string;role:'ADMIN'|'COMPANY_ADMIN'|'MASTER'|'USER';companyId?:number|null;mustChangePassword?:boolean;multiTenant?:boolean;active?:boolean}
+export type User={id:number;name:string;email:string;role:'ADMIN'|'COMPANY_ADMIN'|'MASTER'|'USER'|'EMPLOYEE';companyId?:number|null;mustChangePassword?:boolean;multiTenant?:boolean;active?:boolean}
 export type StockMovement={id:number;movementType:'PURCHASE'|'SALE'|'ADJUSTMENT'|'WASTE';quantityChange:number;quantityUnit?:string|null;referenceType?:string;referenceId?:number;reason?:string;createdAt:string}
 export type Product={id:number;sku:string;imageVersion?:string;name:string;category:string;unit:string;kegSizeLitres?:number;volumeMl?:number;stock:number;minimumStock:number;costPrice:number;sellingPrice:number;supplier?:Supplier;supplierSkus:{supplier:Supplier;sku:string}[];active:boolean}
 export type ProductSummary=Omit<Product,'supplier'|'supplierSkus'>
@@ -23,7 +23,7 @@ export type ProductMixRecipe={itemName:string;ignored:boolean;components:{produc
 export type ProductMixPreview={items:{itemName:string;sold:number;recipe:ProductMixRecipe|null}[]}
 export type CsvPreview={items:{sku:string;name:string;sold:number;recipeId:number|null;matchesProduct:boolean}[]}
 export type TipEmployee={id:number;name:string;team:'FLOOR'|'KITCHEN'|'MANAGER';active:boolean}
-export type LaborEmployee=TipEmployee & {sector?:'MANAGERS'|'BAR'|'FLOOR';position?:string;email?:string;phone?:string;hourlyCost?:number}
+export type LaborEmployee=TipEmployee & {sector?:'MANAGERS'|'BAR'|'FLOOR'|'KITCHEN';userId?:number|null;homeLocationId?:number|null;position?:string;email?:string;phone?:string;hourlyCost?:number}
 export type LaborTarget={id:number;periodType:'WEEK'|'MONTH';startDate:string;expectedHours:number}
 export type ShiftEntry={id:number;employeeId:number;employeeName:string;day:string;hours:number;note?:string}
 export type TipWeek={cash:number;floorPool:number;kitchenPool:number;rounded:number;remainder:number}

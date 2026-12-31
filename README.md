@@ -442,3 +442,5 @@ Consulte [arquitectura y procedimiento de migración](docs/modules/multiempresa/
 ## Managers Notes
 
 General Management → **Managers Notes** organiza informes diarios por local y quincena. Permite registrar Opening, Closing, Kitchen, checklist con atribución y editar y eliminar notas de borrador antes de finalizarlos. Los reportes finalizados son inmutables. El módulo incluye ventas Toast optativas, provisionales o confirmadas según la hora de cierre, y actualización manual. La integración PDF/correo sigue separada. No se consultan APIs sin configuración/activación explícita. [Guía del módulo](docs/modules/managers-notes/README.md).
+
+- **Empleados y acceso personal:** cada ficha nueva tiene una cuenta individual inactiva. La administración puede configurar un nombre de usuario, activar acceso, vincular una cuenta existente verificada y otorgar administración explícita solo a Management. El rol `EMPLOYEE` tiene únicamente su perfil personal y gestión de contraseña; no permite acceder a las herramientas de gestión. [Documentación del módulo](docs/modules/empleados/README.md).

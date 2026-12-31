@@ -7,6 +7,10 @@ import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ResponseEntity;
+import org.springframework.http.CacheControl;
+import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
@@ -48,8 +52,8 @@ public class AuthController {
     }
     @PostMapping("/auth/login") public UserView login(@Valid @RequestBody LoginInput input, HttpServletRequest request, HttpServletResponse response) {
         AppUser user = users.findByEmail(normalize(input.email())).orElse(null);
-        boolean valid = encoder.matches(input.password(), user == null ? dummyHash : user.getPasswordHash());
-        if (user == null || !valid || !user.isActive()) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Email o contraseña incorrectos");
+        boolean valid = encoder.matches(input.password(), user == null || !user.isActive() ? dummyHash : user.getPasswordHash());
+        if (user == null || !valid || !user.isActive()) throw new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Email, usuario o contraseña incorrectos");
         if(companies.enabled() && !"MASTER".equals(user.getRole()) && (user.getCompanyId()==null||!companies.get(user.getCompanyId()).active()))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Cuenta sin empresa activa");
         return signIn(user, request, response);
     }
@@ -62,12 +66,12 @@ public class AuthController {
         AppUser user = current(auth);
         long version=user.getSessionVersion();
         HttpSession session=request.getSession(false);
-        if(!user.isActive()||(companies.enabled()&&(session==null||!Long.valueOf(version).equals(session.getAttribute("barstock.auth.sessionVersion")))))
+        if(!user.isActive()||((companies.enabled()||"EMPLOYEE".equals(user.getRole()))&&(session==null||!Long.valueOf(version).equals(session.getAttribute("barstock.auth.sessionVersion")))))
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"Inicia sesión nuevamente");
         if (!encoder.matches(input.currentPassword(), user.getPasswordHash()))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Contraseña actual incorrecta");
         validatePassword(input.newPassword());
-        if(companies.enabled()&&user.getMustChangePassword()&&encoder.matches(input.newPassword(),user.getPasswordHash()))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Elige una contraseña distinta de la temporal");
+        if(user.getMustChangePassword()&&encoder.matches(input.newPassword(),user.getPasswordHash()))throw new ResponseStatusException(HttpStatus.BAD_REQUEST,"Elige una contraseña distinta de la temporal");
         if(users.updateOwnPassword(user.getId(),version,encoder.encode(input.newPassword()))!=1)
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"La cuenta cambió. Inicia sesión nuevamente.");
         // Do not reload and accidentally sign in with a version issued by a concurrent administrator.
@@ -79,10 +83,8 @@ public class AuthController {
         return (companies.enabled()?users.findAllByCompanyId(scope.companyId()):users.findAll()).stream().map(this::view).toList(); }
     private UserView signIn(AppUser user, HttpServletRequest req, HttpServletResponse res) {
         req.getSession(); req.changeSessionId();
-        if(companies.enabled()){
-            req.getSession().setAttribute("barstock.multitenant.authenticated",Boolean.TRUE);
-            req.getSession().setAttribute("barstock.auth.sessionVersion",user.getSessionVersion());
-        }
+        if(companies.enabled())req.getSession().setAttribute("barstock.multitenant.authenticated",Boolean.TRUE);
+        req.getSession().setAttribute("barstock.auth.sessionVersion",user.getSessionVersion());
         var context = SecurityContextHolder.createEmptyContext();
         context.setAuthentication(new UsernamePasswordAuthenticationToken(user.getEmail(), null,
                 List.of(new SimpleGrantedAuthority("ROLE_" + user.getRole()))));
@@ -97,9 +99,11 @@ public class AuthController {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La contraseña no puede superar 72 bytes");
     }
     private ResponseStatusException conflict() { return new ResponseStatusException(HttpStatus.CONFLICT, "Ese email ya está registrado"); }
+    @ExceptionHandler({MethodArgumentNotValidException.class,HttpMessageNotReadableException.class})
+    public ResponseEntity<?> invalid(){return ResponseEntity.badRequest().cacheControl(CacheControl.noStore()).body(Map.of("message","Revisa los datos de acceso."));}
     public record UserView(Long id, String name, String email, String role, Long companyId, boolean mustChangePassword, boolean multiTenant, boolean active) {}
     public record RegisterInput(@NotBlank @Size(max=120) String name, @NotBlank @Email @Size(max=180) String email,
             @NotBlank @Size(min=12, max=72) String password) {}
-    public record LoginInput(@NotBlank @Email @Size(max=180) String email, @NotBlank @Size(max=72) String password) {}
+    public record LoginInput(@NotBlank @Size(max=180) String email, @NotBlank @Size(max=72) String password) {}
     public record PasswordInput(@NotBlank @Size(max=72) String currentPassword, @NotBlank @Size(min=12, max=72) String newPassword) {}
 }

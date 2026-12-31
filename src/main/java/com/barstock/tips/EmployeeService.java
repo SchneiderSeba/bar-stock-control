@@ -1,6 +1,7 @@
 package com.barstock.tips;
 
 import com.barstock.model.TipEmployee;
+import com.barstock.tenant.EmployeeAccounts;
 import com.barstock.model.TipPeriod;
 import com.barstock.repository.TipEmployeeRepository;
 import com.barstock.repository.TipHoursRepository;
@@ -14,15 +15,16 @@ import java.util.List;
 
 @Service
 public class EmployeeService {
-    public record Profile(TipEmployee.Sector sector, String position, String email, String phone, BigDecimal hourlyCost) {}
+    public record Profile(TipEmployee.Sector sector, String position, String email, String phone, BigDecimal hourlyCost, Long homeLocationId) {}
 
     private static final List<TipPeriod.Status> CLOSED = List.of(TipPeriod.Status.CONFIRMED, TipPeriod.Status.PAID);
     private final TipEmployeeRepository employees;
     private final TipHoursRepository tipHours;
+    private final EmployeeAccounts accounts;
 
-    public EmployeeService(TipEmployeeRepository employees, TipHoursRepository tipHours) {
+    public EmployeeService(TipEmployeeRepository employees, TipHoursRepository tipHours,EmployeeAccounts accounts) {
         this.employees = employees;
-        this.tipHours = tipHours;
+        this.tipHours = tipHours; this.accounts=accounts;
     }
 
     public List<TipEmployee> list() {
@@ -35,17 +37,25 @@ public class EmployeeService {
 
     @Transactional
     public TipEmployee create(String name, TipEmployee.Team team, boolean active, Profile profile) {
-        return employees.save(apply(new TipEmployee(), name, team, active, profile));
+        accounts.lockCompany();
+        if(profile!=null)accounts.validateLocation(profile.homeLocationId());
+        TipEmployee employee=apply(new TipEmployee(),name,team,active,profile);
+        employee.setUserId(accounts.provisionPlaceholder(employee.getName()));
+        return employees.save(employee);
     }
 
     @Transactional
     public TipEmployee update(Long id, String name, TipEmployee.Team team, boolean active, Profile profile) {
+        accounts.lockCompany();
+        if(profile!=null)accounts.validateLocation(profile.homeLocationId());
         TipEmployee employee = employees.findLockedById(id).orElseThrow(EmployeeService::missing);
         if ((!employee.getName().equals(name.trim()) || employee.getTeam() != team)
                 && tipHours.existsByEmployeeIdAndPeriodStatusIn(id, CLOSED)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "No se puede cambiar el nombre o equipo de un empleado con repartos confirmados");
         }
+        accounts.beforeUpdate(employee,team,profile==null?employee.getSector():profile.sector(),active);
+        if(employee.getUserId()==null)employee.setUserId(accounts.provisionPlaceholder(employee.getName()));
         return apply(employee, name, team, active, profile);
     }
 
@@ -60,6 +70,7 @@ public class EmployeeService {
             employee.setEmail(profile.email());
             employee.setPhone(profile.phone());
             employee.setHourlyCost(profile.hourlyCost());
+            employee.setHomeLocationId(profile.homeLocationId());
         }
         return employee;
     }

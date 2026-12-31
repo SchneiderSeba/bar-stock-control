@@ -26,9 +26,11 @@ public class GeneralLaborController {
     public record EmployeeInput(@NotBlank @Size(max = 140) String name, @NotNull TipEmployee.Team team,
             @NotNull TipEmployee.Sector sector, @Size(max = 120) String position, @Email @Size(max = 180) String email,
             @Size(max = 60) String phone, @DecimalMin("0") @Digits(integer = 8, fraction = 2) BigDecimal hourlyCost,
-            boolean active) {
+            boolean active, @Positive Long homeLocationId) {
+        public EmployeeInput(String name, TipEmployee.Team team, TipEmployee.Sector sector, String position, String email,
+                             String phone, BigDecimal hourlyCost, boolean active){this(name,team,sector,position,email,phone,hourlyCost,active,null);}
         EmployeeService.Profile profile() {
-            return new EmployeeService.Profile(sector, position, email, phone, hourlyCost);
+            return new EmployeeService.Profile(sector, position, email, phone, hourlyCost, homeLocationId);
         }
     }
 

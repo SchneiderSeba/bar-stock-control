@@ -23,6 +23,19 @@ public final class TenantDatabase {
             """)){
             q.setString(1,schema);try(var r=q.executeQuery()){if(!r.next()||!r.getBoolean(1))throw new SQLException("Falta migración de ciclo de vida de cuentas: "+schema);}
         }
+        try(var q=c.prepareStatement("""
+            SELECT count(*)=2 FROM information_schema.columns WHERE table_schema=? AND table_name='tip_employee'
+              AND ((column_name='user_id' AND is_nullable='NO') OR column_name='home_location_id')
+            """)){
+            q.setString(1,schema);try(var r=q.executeQuery()){if(!r.next()||!r.getBoolean(1))throw new SQLException("Falta migración de cuentas de empleados: "+schema);}
+        }
+        try(var q=c.prepareStatement("""
+            SELECT count(*)=2 FROM pg_constraint k JOIN pg_class t ON t.oid=k.conrelid JOIN pg_namespace n ON n.oid=t.relnamespace
+            WHERE n.nspname=? AND t.relname='tip_employee' AND k.contype='f' AND cardinality(k.conkey)=2
+               AND k.conname IN ('tenant_tip_employee_user_fk','tenant_tip_employee_home_fk')
+            """)){
+            q.setString(1,schema);try(var r=q.executeQuery()){if(!r.next()||!r.getBoolean(1))throw new SQLException("FK de cuentas de empleados incompletas: "+schema);}
+        }
         var expected=new HashSet<>(BUSINESS);if(schema.equals("barstock_demo"))expected.add("app_users");
         try(var q=c.prepareStatement("""
             SELECT t.relname, t.relrowsecurity AND t.relforcerowsecurity AND NOT pg_has_role(t.relowner,'MEMBER'),

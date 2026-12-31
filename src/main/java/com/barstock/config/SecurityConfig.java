@@ -31,7 +31,10 @@ public class SecurityConfig {
                         .requestMatchers("/api/auth/config", "/api/auth/csrf", "/api/auth/login", "/api/auth/register", "/api/health").permitAll()
                         .requestMatchers("/api/master/**").hasRole("MASTER")
                         .requestMatchers("/api/admin/**", "/api/purchase-orders/**", "/api/purchase-orders", "/api/locations", "/api/locations/**").hasAnyRole("ADMIN","COMPANY_ADMIN","MASTER")
-                        .requestMatchers("/api/**").authenticated()
+                        // Employee is an explicit allowlist, not a general authenticated permission.
+                        .requestMatchers("/api/auth/me", "/api/auth/logout", "/api/auth/password").authenticated()
+                        .requestMatchers("/api/employee/me").hasRole("EMPLOYEE")
+                        .requestMatchers("/api/**").hasAnyRole("ADMIN","COMPANY_ADMIN","MASTER","USER")
                         .anyRequest().permitAll())
                 .exceptionHandling(e -> e
                         .authenticationEntryPoint((req, res, ex) -> {

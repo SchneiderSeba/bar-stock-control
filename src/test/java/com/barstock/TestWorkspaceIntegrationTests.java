@@ -103,7 +103,13 @@ class TestWorkspaceIntegrationTests {
         var tipDetail = getJson(demo(get("/api/tips/periods/" + tipSummaries.get(0).get("id").asLong())));
         assertTrue(tipDetail.path("hours").isArray());
         assertEquals(tipSummaries.get(0).get("startDate"), tipDetail.get("startDate"));
-        assertEquals("equipo.demo@example.invalid", getJson(demo(get("/api/admin/users"))).get(0).get("email").asText());
+        var demoUsers=getJson(demo(get("/api/admin/users")));
+        assertEquals(4,demoUsers.size());
+        assertTrue(java.util.stream.StreamSupport.stream(demoUsers.spliterator(),false).anyMatch(u->"equipo.demo@example.invalid".equals(u.path("email").asText())));
+        for(var e:getJson(demo(get("/api/general/employees")))){
+            assertTrue(e.hasNonNull("userId"));
+            assertTrue(java.util.stream.StreamSupport.stream(demoUsers.spliterator(),false).anyMatch(u->u.path("id").asLong()==e.path("userId").asLong()&&!u.path("active").asBoolean()&&"EMPLOYEE".equals(u.path("role").asText())));
+        }
         var today = LocalDate.now(ZoneId.of("Europe/Dublin"));
         var start = today.minusDays(31).toString();
         var end = today.plusDays(7).toString();

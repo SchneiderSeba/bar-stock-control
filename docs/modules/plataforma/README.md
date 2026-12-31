@@ -137,3 +137,7 @@ inválido, 503 en esta ruta únicamente. No se realizan consultas al servicio de
 correo durante peticiones de negocio ni cambios a los envíos.
 
 Managers Notes se abre en `/general/managers-notes` y utiliza el mismo cliente autenticado, cabeceras de empresa/actor, navegación compartida y aislamiento de área de prueba. Véase [Managers Notes](../managers-notes/README.md).
+
+### Área personal de empleados
+
+`EMPLOYEE` usa una rama de navegación independiente (`EmployeeHome.tsx`) que redirige rutas de gestión a `/employee` y consume únicamente `/api/employee/me`. La autorización API no depende del navegador: `SecurityConfig` deniega toda ruta que no esté autorizada expresamente para el rol y `TenantFilter` revalida cuenta, versión de sesión, empresa y cambio de contraseña. El formulario de login admite correo existente o nombre de usuario; la cuenta permite cambiar su contraseña y cerrar sesión. Formas de configuración/recuperación no devuelven contraseñas ni registran sus valores.

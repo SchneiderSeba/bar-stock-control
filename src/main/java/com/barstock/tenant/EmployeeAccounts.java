@@ -1,0 +1,146 @@
+package com.barstock.tenant;
+
+import com.barstock.demo.WorkspaceDataSource;
+import com.barstock.model.*;
+import com.barstock.repository.*;
+import org.springframework.http.HttpStatus;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+import java.nio.charset.StandardCharsets;
+import java.util.*;
+
+/** A workforce record is scoped separately from authentication. Only explicit administration grants access. */
+@Service
+public class EmployeeAccounts {
+    private final Companies companies;
+    private final CompanyAccounts lifecycle;
+    private final WorkspaceDataSource workspace;
+    private final TipEmployeeRepository employees;
+    private final UserRepository users;
+    private final BarLocationRepository locations;
+    private final JdbcTemplate db;
+    private final PasswordEncoder passwords;
+    public EmployeeAccounts(Companies companies, CompanyAccounts lifecycle, WorkspaceDataSource workspace,
+                            TipEmployeeRepository employees, UserRepository users, BarLocationRepository locations,
+                            JdbcTemplate db, PasswordEncoder passwords){
+        this.companies=companies;this.lifecycle=lifecycle;this.workspace=workspace;this.employees=employees;
+        this.users=users;this.locations=locations;this.db=db;this.passwords=passwords;
+    }
+    public record AccountView(Long id,String login,String role,boolean active,boolean mustChangePassword,boolean placeholder,boolean managementEligible){}
+    public record ProfileView(Long id,String name,String position,TipEmployee.Sector sector,TipEmployee.Team team,String location){}
+
+    /** Serialize all identity/profile transitions in a company, before acquiring any employee/account lock. */
+    public void lockCompany(){
+        var scope=TenantContext.current();
+        if(companies.enabled()&&scope!=null&&!workspace.isDemo())
+            db.query("SELECT id FROM public.companies WHERE id=? FOR UPDATE",(r,n)->r.getLong(1),scope.companyId());
+    }
+    public void validateLocation(Long id){
+        if(id!=null&&locations.findById(id).isEmpty())throw bad("Localización no disponible.");
+    }
+    /** New operational records always start with inactive, unguessable credentials and a restricted role. */
+    public Long provisionPlaceholder(String name){
+        AppUser u=new AppUser();u.setName(name.substring(0,Math.min(120,name.length())));
+        u.setEmail("employee-"+UUID.randomUUID().toString().replace("-",""));
+        u.setPasswordHash("{unusable}"+UUID.randomUUID());u.setRole("EMPLOYEE");u.setActive(false);u.setMustChangePassword(true);
+        var scope=TenantContext.current();if(scope!=null)u.setCompanyId(scope.companyId());
+        return users.saveAndFlush(u).getId();
+    }
+    public static boolean placeholder(AppUser u){return !u.isActive()&&u.getPasswordHash().startsWith("{unusable}");}
+    private static boolean eligible(TipEmployee e){return e.getSector()==TipEmployee.Sector.MANAGERS&&e.getTeam()==TipEmployee.Team.MANAGER;}
+    private static boolean management(TipEmployee.Team team,TipEmployee.Sector sector){return sector==TipEmployee.Sector.MANAGERS&&team==TipEmployee.Team.MANAGER;}
+    private AppUser linked(TipEmployee e,boolean lock){
+        if(e.getUserId()==null)throw conflict("El empleado todavía no tiene una cuenta vinculada.");
+        var scope=TenantContext.current();
+        var result=lock?(scope==null?users.lockById(e.getUserId()):users.lockByIdAndCompany(e.getUserId(),scope.companyId())):users.findById(e.getUserId());
+        AppUser u=result.orElseThrow(EmployeeAccounts::missing);
+        if(scope!=null&&!Objects.equals(u.getCompanyId(),scope.companyId()))throw missing();
+        return u;
+    }
+    private TipEmployee employee(long id,boolean lock){return (lock?employees.findLockedById(id):employees.findById(id)).orElseThrow(EmployeeAccounts::missing);}
+    private AccountView view(TipEmployee e,AppUser u){return new AccountView(u.getId(),u.getEmail(),u.getRole(),u.isActive(),u.getMustChangePassword(),placeholder(u),eligible(e));}
+    private String actor(){return SecurityContextHolder.getContext().getAuthentication()==null?"":SecurityContextHolder.getContext().getAuthentication().getName();}
+    private TenantContext.Scope requireAdmin(){return lifecycle.lockCompanyAndActor();}
+    private void audit(TenantContext.Scope scope,AppUser u,String action,String reason){companies.record(scope.actor(),scope.companyId(),action,"Account ID "+u.getId()+" | "+reason);}
+    private static String reason(String text){if(text==null||text.strip().length()<5||text.strip().length()>250)throw bad("Indica un motivo de 5 a 250 caracteres.");return text.strip();}
+    private static void freshPassword(String password){if(password==null||password.length()<12||password.getBytes(StandardCharsets.UTF_8).length>72)throw bad("La contraseña temporal debe tener al menos 12 caracteres y máximo 72 bytes.");}
+    private void retainAdmin(TenantContext.Scope scope,AppUser u){
+        if(u.getEmail().equals(scope.actor()))throw conflict("No puedes retirar tu propio acceso de administración.");
+        if(u.isActive()&&"COMPANY_ADMIN".equals(u.getRole())&&users.countByCompanyIdAndRoleAndActiveTrue(scope.companyId(),"COMPANY_ADMIN")<=1)
+            throw conflict("Debe quedar al menos un administrador activo.");
+    }
+    /** Profile edits cannot retain admin access across a department change, remove the last administrator,
+     * or revive an account simply by marking the employee active again. */
+    public void beforeUpdate(TipEmployee e,TipEmployee.Team team,TipEmployee.Sector sector,boolean active){
+        if(e.getUserId()==null)return;
+        AppUser u=linked(e,true);
+        if("COMPANY_ADMIN".equals(u.getRole())&&!management(team,sector))throw conflict("Retira primero el rol administrador de esta cuenta.");
+        if(e.isActive()&&!active&&u.isActive()){
+            if(companies.enabled()&&!workspace.isDemo()){
+                var scope=requireAdmin();retainAdmin(scope,u);audit(scope,u,"DEACTIVATE_EMPLOYEE_ACCOUNT","Employee profile deactivated");
+            }
+            u.setActive(false);u.setSessionVersion(u.getSessionVersion()+1);users.saveAndFlush(u);
+        }
+    }
+    @Transactional(readOnly=true)
+    public AccountView get(long id){
+        var scope=TenantContext.current();var auth=SecurityContextHolder.getContext().getAuthentication();
+        if(scope==null||workspace.isDemo()||auth==null||auth.getAuthorities().stream().noneMatch(a->Set.of("ROLE_COMPANY_ADMIN","ROLE_MASTER").contains(a.getAuthority())))throw forbidden();
+        TipEmployee e=employee(id,false);return view(e,linked(e,false));
+    }
+    @Transactional
+    public AccountView setup(long id,long expectedAccount,String username,String password,boolean activate,String why){
+        var scope=requireAdmin();TipEmployee e=employee(id,true);AppUser u=linked(e,true);
+        if(!u.getId().equals(expectedAccount)||!placeholder(u))throw conflict("La cuenta ya fue configurada. Usa el restablecimiento de contraseña.");
+        if(username==null||!username.strip().toLowerCase(Locale.ROOT).matches("[a-z][a-z0-9._-]{2,79}"))throw bad("Usuario: 3–80 caracteres, comienza con letra, sin espacios ni @.");
+        String login=username.strip().toLowerCase(Locale.ROOT);freshPassword(password);String note=reason(why);
+        if(activate&&!e.isActive())throw conflict("Activa primero la ficha del empleado.");
+        if(users.findByEmail(login).filter(a->!a.getId().equals(u.getId())).isPresent())throw conflict("Usuario no disponible.");
+        u.setEmail(login);u.setPasswordHash(passwords.encode(password));u.setMustChangePassword(true);u.setActive(activate);
+        u.setSessionVersion(u.getSessionVersion()+1);users.saveAndFlush(u);audit(scope,u,"SETUP_EMPLOYEE_LOGIN",note);return view(e,u);
+    }
+    @Transactional
+    public AccountView link(long id,long expectedAccount,long candidateId,String why){
+        var scope=requireAdmin();TipEmployee e=employee(id,true);AppUser old=linked(e,true);
+        if(old.getId()!=expectedAccount||!placeholder(old))throw conflict("Solo se reemplaza una cuenta pendiente que nunca ha sido activada.");
+        if(old.getId()==candidateId)throw bad("Selecciona otra cuenta.");
+        AppUser candidate=users.lockByIdAndCompany(candidateId,scope.companyId()).orElseThrow(EmployeeAccounts::missing);
+        if(!Set.of("USER","EMPLOYEE","COMPANY_ADMIN").contains(candidate.getRole())||employees.findByUserId(candidateId).isPresent())throw conflict("Cuenta no disponible para vincular.");
+        if("COMPANY_ADMIN".equals(candidate.getRole())&&!eligible(e))throw bad("Solo Management puede vincular una cuenta administradora.");
+        if(!e.isActive()&&candidate.isActive())throw conflict("Una cuenta activa requiere una ficha activa.");
+        String note=reason(why);
+        if("USER".equals(candidate.getRole())){candidate.setRole("EMPLOYEE");candidate.setSessionVersion(candidate.getSessionVersion()+1);users.saveAndFlush(candidate);}
+        e.setUserId(candidate.getId());employees.saveAndFlush(e);
+        // The disabled unused identity is retained; no historical credentials or accounts are deleted.
+        audit(scope,candidate,"LINK_EMPLOYEE_ACCOUNT",note);return view(e,candidate);
+    }
+    @Transactional
+    public AccountView role(long id,long expectedAccount,String target,String why){
+        var scope=requireAdmin();TipEmployee e=employee(id,true);AppUser u=linked(e,true);
+        if(u.getId()!=expectedAccount||!Set.of("EMPLOYEE","COMPANY_ADMIN").contains(target))throw bad("Rol o cuenta no válidos.");
+        if(!Set.of("EMPLOYEE","COMPANY_ADMIN").contains(u.getRole()))throw conflict("Revisa la vinculación de la cuenta.");
+        if("COMPANY_ADMIN".equals(target)&&(!eligible(e)||!e.isActive()))throw bad("Solo un empleado activo de Management puede ser administrador.");
+        if(target.equals(u.getRole()))return view(e,u);
+        if("EMPLOYEE".equals(target))retainAdmin(scope,u);
+        String note=reason(why);u.setRole(target);u.setSessionVersion(u.getSessionVersion()+1);users.saveAndFlush(u);audit(scope,u,"CHANGE_EMPLOYEE_ROLE",note);return view(e,u);
+    }
+    /** No payroll/stock data, colleagues, contacts or admin fields are returned. */
+    @Transactional(readOnly=true)
+    public ProfileView self(){
+        var u=users.findByEmail(actor()).orElseThrow(EmployeeAccounts::missing);
+        var scope=TenantContext.current();
+        if(!"EMPLOYEE".equals(u.getRole())||!u.isActive()||u.getMustChangePassword()||workspace.isDemo()||
+            (companies.enabled()&&(scope==null||!Objects.equals(u.getCompanyId(),scope.companyId()))))throw forbidden();
+        var e=employees.findByUserId(u.getId()).filter(TipEmployee::isActive).orElseThrow(EmployeeAccounts::missing);
+        String loc=e.getHomeLocationId()==null?null:locations.findById(e.getHomeLocationId()).map(BarLocation::getName).orElse(null);
+        return new ProfileView(e.getId(),e.getName(),e.getPosition(),e.getSector(),e.getTeam(),loc);
+    }
+    private static ResponseStatusException bad(String reason){return new ResponseStatusException(HttpStatus.BAD_REQUEST,reason);}
+    private static ResponseStatusException conflict(String reason){return new ResponseStatusException(HttpStatus.CONFLICT,reason);}
+    private static ResponseStatusException missing(){return new ResponseStatusException(HttpStatus.NOT_FOUND,"Empleado o cuenta no disponible.");}
+    private static ResponseStatusException forbidden(){return new ResponseStatusException(HttpStatus.FORBIDDEN);}
+}

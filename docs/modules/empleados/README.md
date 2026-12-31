@@ -33,3 +33,27 @@ Este módulo incluye tres perfiles ficticios en el área de prueba, sin usar dat
 
 ### Aislamiento multiempresa (modo migrado)
 Las consultas y escrituras de este módulo pasan por el contexto autenticado y las políticas RLS de PostgreSQL, incluidas las relaciones y los datos de prueba. Los identificadores de otra empresa no dan acceso. Consulte [Multiempresa y migración](../multiempresa/README.md); la activación requiere ensayo y asignación explícita de los datos existentes.
+
+## Cuenta individual y acceso personal (V16)
+
+Cada alta desde Empleados o Cash Tip Payout crea, en la misma transacción, una cuenta `EMPLOYEE` desactivada con usuario único y credencial inutilizable. La cuenta y la ficha no son la misma entidad: `tip_employee.user_id` vincula exactamente una cuenta; `home_location_id` vincula opcionalmente un local de la misma empresa. El email de contacto de la ficha no se usa como identidad ni se inventa una dirección. Para acceder pueden usarse los emails existentes o un **nombre de usuario** sin `@` (entre 3 y 80 caracteres, normalizado a minúsculas). El campo histórico `app_users.email` conserva ese identificador de acceso por compatibilidad y NO se emplea como dirección de correo cuando es un usuario.
+
+La ficha permite Sala (`FLOOR`), Cocina (`KITCHEN`), Bar y Management (`MANAGERS`). El equipo de propinas sigue siendo una configuración operativa separada: FOH → `FLOOR`, BOH → `KITCHEN`, Management → `MANAGER`. Management no implica automáticamente permisos administrativos. Solo una cuenta de un empleado activo con sector `MANAGERS` y equipo `MANAGER` puede recibir `COMPANY_ADMIN`, por decisión explícita de un administrador autorizado. Para cambiar el sector/equipo de una cuenta administradora se debe retirar primero la administración. No se toca el rol de administradores existentes sin vinculación; no se puede retirar la última cuenta administradora activa ni el acceso administrativo propio.
+
+**Flujo desde General Management → Empleados → ficha → Cuenta de acceso:**
+1. Crear la ficha, seleccionar el local cuando se conozca. El usuario generado se mantiene desactivado; no hay credencial inicial utilizable.
+2. Configurar acceso con un usuario único, contraseña temporal (mínimo 12 caracteres, máximo 72 bytes), motivo y activación explícita. Si hay una cuenta ya verificada, seleccionar Vincular cuenta existente: solo se sustituye el placeholder inactivo nunca configurado, la contraseña existente no se cambia y el antiguo placeholder queda inactivo. Si el usuario previo tenía `USER`, pasa explícitamente a `EMPLOYEE` y sus sesiones se revocan; `COMPANY_ADMIN` solo se vincula a Management.
+3. Otorgar o retirar administración mediante una acción separada. La cuenta sigue inactiva si aún no fue habilitada, y cualquier cambio de rol revoca las sesiones. Administrar cuentas permite restablecer o desactivar/reactivar una cuenta configurada, con motivo y revocación de sesiones. Desactivar la ficha desactiva la cuenta activa; reactivar la ficha **no** reactiva el acceso.
+4. Compartir credenciales temporales exclusivamente por un canal privado autorizado. En el primer inicio de sesión la persona cambia la contraseña; no se registra ni se devuelve la contraseña. Una cuenta `EMPLOYEE` solo recibe `GET /api/employee/me` y sus propias acciones de autenticación. No puede abrir interfaces ni alcanzar endpoints de administración, inventario, propinas, colegas, ventas, empresas, documentos o futuras rutas API que no estén expresamente permitidas.
+
+Implementación: `GeneralEmployees.tsx`, `EmployeeAccountPanel.tsx`, `EmployeeHome.tsx`, `Auth.tsx` y `App.tsx` → `GeneralLaborController` / `EmployeeAccountController` → `EmployeeService`, `EmployeeAccounts`, `CompanyAccounts` → `tip_employee`, `app_users`, `bar_locations`. Los endpoints administrativos `GET /api/admin/employees/{id}/account` y `PUT .../setup`, `.../link`, `.../role` requieren sesión y empresa autorizada, están deshabilitados en demo y no devuelven credenciales ni hashes. Las transiciones de identidad se serializan por empresa antes de bloquear las filas. Los FK compuestos y RLS impiden que una ficha quede vinculada a otro tenant. Una ficha de demo tiene su propia cuenta sintética inactiva dentro de la base demo; nunca se crea una identidad real a partir de ella.
+
+```mermaid
+flowchart LR
+  Admin[Admin de empresa] --> Ficha[Ficha empleado]
+  Ficha -->|Alta atómica| Placeholder[Cuenta EMPLOYEE desactivada]
+  Placeholder -->|Configurar y activar explícitamente| Login[Usuario + contraseña temporal]
+  Login --> Cambio[Primer inicio: cambiar contraseña]
+  Cambio --> Perfil[Mi perfil: datos limitados]
+  Ficha -->|Management + permiso explícito| AdminRol[COMPANY_ADMIN]
+```
