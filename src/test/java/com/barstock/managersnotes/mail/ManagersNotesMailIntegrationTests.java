@@ -112,6 +112,7 @@ class ManagersNotesMailIntegrationTests {
         long loc=location();String base=base(loc);LocalDate date=calendar.today().minusDays(1);
         var blank=json.readTree(mvc.perform(get(base)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         var content=json.createObjectNode();content.set("sections",blank.path("sections"));content.set("checklist",blank.path("checklist"));
+        ((ObjectNode)content.path("checklist").get(13)).put("label","Cash dated, bagged and initialed");
         ((ObjectNode)content.path("checklist").get(8)).put("completed",true).put("author","Historical Actor").put("initials","HA").put("completedAt","2026-01-01T10:00:00Z");
         var row=new ManagersNote(loc,"Synthetic Venue & Cafe",date,content.toString());row.edit(content.toString());row.finalizeReport("Historical Finalizer",Instant.parse("2026-01-01T11:00:00Z"));reports.saveAndFlush(row);
         var report=json.readValue(mvc.perform(get(base)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString(),ManagersNoteView.class);
@@ -122,10 +123,26 @@ class ManagersNotesMailIntegrationTests {
         var newSnapshot=new ManagersNoteDocuments.Snapshot(report,sale);
         assertArrayEquals(oldJson,json.writeValueAsBytes(newSnapshot),"Historical JSON bytes must not change after adding optional fields");
         String hash=HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(oldJson));
-        var existing=ManagersNoteDocuments.create(newSnapshot);String text=text(existing);
+        // Before storing the V1 archive, an obsolete pre-release confirmation must fail closed.
+        assertNotEquals(hash,panel(base).path("fingerprint").asText());
+        mvc.perform(get(base+"/mail/pdf").param("fingerprint",hash)).andExpect(status().isConflict());
+        // Simulate actual previously archived bytes, including a section no longer printed by V2.
+        byte[] existing;
+        try(var oldPdf=new org.apache.pdfbox.pdmodel.PDDocument();var out=new java.io.ByteArrayOutputStream()){
+            var oldPage=new org.apache.pdfbox.pdmodel.PDPage();oldPdf.addPage(oldPage);
+            try(var stream=new org.apache.pdfbox.pdmodel.PDPageContentStream(oldPdf,oldPage)){
+                stream.beginText();stream.setFont(new org.apache.pdfbox.pdmodel.font.PDType1Font(org.apache.pdfbox.pdmodel.font.Standard14Fonts.FontName.HELVETICA),12);
+                stream.newLineAtOffset(36,750);stream.showText("Daily manager checklist");stream.newLineAtOffset(0,-20);
+                stream.showText("Cash dated, bagged and initialed");stream.newLineAtOffset(0,-20);stream.showText("Initials: HA | Historical Actor");stream.endText();
+            }
+            oldPdf.save(out);existing=out.toByteArray();
+        }
+        String text=text(existing);
         assertTrue(text.contains("Initials: HA"));assertTrue(text.contains("Historical Actor"));assertFalse(text.contains("Recorded by:"));
+        assertTrue(text.contains("Cash dated, bagged and initialed"));
         documents.saveAndFlush(new ManagerNoteMailDocument(report.id(),loc,report.locationName(),date,report.revision(),hash,existing,Instant.now()));
         assertEquals(hash,panel(base).path("fingerprint").asText());assertArrayEquals(existing,pdf(base,hash));
+        assertTrue(text(pdf(base,hash)).contains("Daily manager checklist"));
     }
 
     @Test void finalReportOnlyExactRecipientAndSnapshotAndOncePerRecipient()throws Exception{
@@ -134,6 +151,8 @@ class ManagersNotesMailIntegrationTests {
         String draftText=text(pdf(base,before.path("fingerprint").asText()));
         assertTrue(draftText.contains("DRAFT"));assertTrue(draftText.contains("PROVISIONAL"));
         assertTrue(draftText.contains("Synthetic Venue & Cafe"));assertTrue(draftText.contains("Opening"));assertTrue(draftText.contains("Tills counted"));
+        assertFalse(draftText.contains("Opening walk"));assertFalse(draftText.contains("Daily Manager Tasks"));
+        assertTrue(draftText.contains("Aprobation of Daily Hs"));
         assertTrue(draftText.contains("Initials: SCM"));assertTrue(draftText.contains("Synthetic Checklist Manager"));assertTrue(draftText.contains("Recorded by:"));assertTrue(draftText.contains("100.01"));assertTrue(draftText.contains("250.00"));
         mvc.perform(post(base+"/mail/send").with(csrf()).contentType(MediaType.APPLICATION_JSON).content(confirm(before,A).toString())).andExpect(status().isConflict());
         finalizeReport(base,draft);

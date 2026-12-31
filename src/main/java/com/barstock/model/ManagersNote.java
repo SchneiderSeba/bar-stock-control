@@ -30,5 +30,6 @@ public class ManagersNote {
     public String getFinalizedBy(){return finalizedBy;}
     public Instant getFinalizedAt(){return finalizedAt;}
     public void edit(String content){this.content=content;revision++;}
-    public void finalizeReport(String actor,Instant now){state="FINALIZED";finalizedBy=actor;finalizedAt=now;revision++;}
+    public void finalizeReport(String actor,Instant now){finalizeReport(actor,now,content);}
+    public void finalizeReport(String actor,Instant now,String finalContent){content=finalContent;state="FINALIZED";finalizedBy=actor;finalizedAt=now;revision++;}
 }

@@ -156,6 +156,30 @@ class ManagersNotesIntegrationTests {
         body.withArray("taskAssignments").addObject().put("key","TILLS").put("managerId",managerId);
         assertEquals("Alex Manager",save(path,body).path("checklist").get(8).path("managerName").asText());
     }
+    @Test void renamedClosingTaskUpdatesEditableDraftsButNotHistoricalFinalizedSnapshots()throws Exception{
+        long loc=location("Closing label history");var day=calendar.today().minusDays(2);String path=BASE+"/"+loc+"/"+day;
+        var blank=json.readTree(mvc.perform(get(path)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        assertEquals("CASH_BAGGED",blank.path("checklist").get(13).path("key").asText());
+        assertEquals("Aprobation of Daily Hs",blank.path("checklist").get(13).path("label").asText());
+        var content=json.createObjectNode();content.set("sections",blank.path("sections"));content.set("checklist",blank.path("checklist"));
+        ((ObjectNode)content.path("checklist").get(13)).put("label","Cash dated, bagged and initialed").put("completed",true)
+            .put("author","Historical Actor").put("initials","HA").put("completedAt","2026-01-01T10:00:00Z");
+        var oldDraft=new ManagersNote(loc,"Closing label history",day,content.toString());oldDraft.edit(content.toString());reports.saveAndFlush(oldDraft);
+        var oldFinal=new ManagersNote(loc,"Closing label history",day.minusDays(1),content.toString());oldFinal.edit(content.toString());
+        oldFinal.finalizeReport("Historical Finalizer",java.time.Instant.parse("2026-01-01T11:00:00Z"));reports.saveAndFlush(oldFinal);
+        var projected=json.readTree(mvc.perform(get(path)).andExpect(status().isOk()).andReturn().getResponse().getContentAsString()).path("checklist").get(13);
+        assertEquals("Aprobation of Daily Hs",projected.path("label").asText());assertEquals("Historical Actor",projected.path("author").asText());
+        assertEquals("HA",projected.path("initials").asText());assertTrue(projected.path("completed").asBoolean());
+        assertEquals(content.toString(),reports.findById(oldDraft.getId()).orElseThrow().getContent(),"GET must not mutate historic draft JSON");
+        mvc.perform(get(BASE+"/"+loc+"/"+day.minusDays(1))).andExpect(status().isOk())
+            .andExpect(jsonPath("$.checklist[13].label").value("Cash dated, bagged and initialed"));
+        mvc.perform(post(path+"/finalize").with(csrf()).contentType(MediaType.APPLICATION_JSON).content("{\"revision\":1}"))
+            .andExpect(status().isOk()).andExpect(jsonPath("$.revision").value(2))
+            .andExpect(jsonPath("$.checklist[13].label").value("Aprobation of Daily Hs"))
+            .andExpect(jsonPath("$.checklist[13].author").value("Historical Actor"));
+        assertTrue(reports.findById(oldDraft.getId()).orElseThrow().getContent().contains("Aprobation of Daily Hs"));
+        assertEquals(content.toString(),reports.findById(oldFinal.getId()).orElseThrow().getContent());
+    }
     @Test void simultaneousIdenticalCreationReturnsSamePersistedRevision()throws Exception{
         long loc=location("Concurrency example");var day=calendar.today();String path=BASE+"/"+loc+"/"+day;
         String body=input(0,"Simultaneous retry").toString();var go=new CountDownLatch(1);

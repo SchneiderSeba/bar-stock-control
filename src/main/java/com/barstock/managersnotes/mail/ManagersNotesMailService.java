@@ -92,8 +92,17 @@ public class ManagersNotesMailService {
             v.priorDate()==null?date.minusWeeks(52):v.priorDate(),v.updatedAt(),v.pendingChecks(),v.carriedChecks(),
             v.missingChecks(),v.duplicateChecks(),v.historicalPending(),v.unknownCategories(),v.approvedEmpty(),v.approvedPriorEmpty()));
     }
-    private String fingerprint(Snapshot data){
-        try{return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(json.writeValueAsBytes(data)));}
+    private String fingerprint(Snapshot data,Optional<String> archivedHash){
+        try{
+            byte[] snapshot=json.writeValueAsBytes(data);
+            var digest=MessageDigest.getInstance("SHA-256");
+            String legacy=HexFormat.of().formatHex(digest.digest(snapshot));
+            // An archived V1 PDF keeps its data hash forever. Fresh documents include the renderer
+            // version, so a pre-deploy preview cannot authorize sending the redesigned attachment.
+            if(archivedHash.filter(legacy::equals).isPresent())return legacy;
+            digest.update("managers-pdf-v2:".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return HexFormat.of().formatHex(digest.digest(snapshot));
+        }
         catch(Exception ex){throw new IllegalStateException("Cannot hash Managers Notes snapshot",ex);}
     }
     private static boolean validRecipient(String value){
@@ -122,8 +131,9 @@ public class ManagersNotesMailService {
     @Transactional(readOnly=true)
     public Panel get(Long locationId,LocalDate date){
         var data=snapshot(locationId,date);
-        var report=data.report();boolean manager=canManage();String hash=fingerprint(data);
+        var report=data.report();boolean manager=canManage();
         var saved=report.id()==null?Optional.<String>empty():docs.findHash(report.id());
+        String hash=fingerprint(data,saved);
         var config=manager?configs.findById(locationId):Optional.<ManagerNoteMailConfig>empty();
         List<String> recipients=config.map(ManagerNoteMailConfig::recipients).orElse(List.of());
         var history=manager&&report.id()!=null?deliveries.findAllByDocumentIdOrderByCreatedAtAscIdAsc(report.id())
@@ -162,10 +172,10 @@ public class ManagersNotesMailService {
     public Document document(Long location,LocalDate day,String expectedFingerprint){
         var data=snapshot(location,day);var report=data.report();
         if(report.id()==null)throw conflict("Guarda el informe antes de descargar el PDF.");
-        String hash=fingerprint(data);
+        var stored=docs.findById(report.id());
+        String hash=fingerprint(data,stored.map(ManagerNoteMailDocument::getContentHash));
         if(expectedFingerprint!=null&&!hash.equals(expectedFingerprint))
             throw conflict("El informe o las ventas cambiaron desde la vista previa.");
-        var stored=docs.findById(report.id());
         // After the first claim, download the exact immutable attachment whenever the data still match.
         byte[] content=stored.isPresent()&&stored.get().getContentHash().equals(hash)
             ?stored.get().content():create(data);
@@ -196,7 +206,7 @@ public class ManagersNotesMailService {
             if(old.isPresent()&&old.get().getStatus()!=READY)return new Claim(null,view(old.get()));
             validateSend(data,input);
             var document=docs.findById(report.id()).orElseGet(()->docs.saveAndFlush(new ManagerNoteMailDocument(
-                report.id(),report.locationId(),report.locationName(),report.date(),report.revision(),fingerprint(data),create(data),calendar.now())));
+                report.id(),report.locationId(),report.locationName(),report.date(),report.revision(),fingerprint(data,Optional.empty()),create(data),calendar.now())));
             ManagerNoteMailDelivery row;
             if(old.isPresent())row=deliveries.lockById(old.get().getId()).orElseThrow(ManagersNotesMailService::notFound);
             else {
@@ -230,12 +240,13 @@ public class ManagersNotesMailService {
             throw conflict("La revisión del informe cambió. Vuelve a abrir la vista previa.");
     }
     private void validateSend(Snapshot data,Confirm input){
-        String hash=fingerprint(data);
+        var saved=docs.findHash(data.report().id());
+        String hash=fingerprint(data,saved);
         if(!hash.equals(input.fingerprint()))throw conflict("El informe o las ventas cambiaron. Abre otra vez el PDF.");
         var cfg=configs.findById(data.report().locationId()).orElseThrow(()->conflict("Configura destinatarios para el local."));
         if(cfg.getRevision()!=input.configRevision()||!cfg.recipients().contains(input.recipient()))
             throw conflict("La configuración de destinatarios cambió. Revisa antes de enviar.");
-        String disabled=disabled(data,docs.findHash(data.report().id()),hash,cfg.recipients());
+        String disabled=disabled(data,saved,hash,cfg.recipients());
         if(disabled!=null)throw conflict(disabled);
     }
 

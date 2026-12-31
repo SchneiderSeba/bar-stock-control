@@ -44,7 +44,7 @@ public class ManagersNoteService {
         new Task("CC_TIPS","Credit card tip sheet filled","CLOSING"),
         new Task("CASH_TIPS","Cash tip sheet filled","CLOSING"),
         new Task("LODGEMENT","Weekly lodgement sheet filled","CLOSING"),
-        new Task("CASH_BAGGED","Cash dated, bagged and initialed","CLOSING")
+        new Task("CASH_BAGGED","Aprobation of Daily Hs","CLOSING")
     );
     private record Task(String key,String label,String category){}
     private record Actor(String name,String initials,Long userId){}
@@ -110,7 +110,8 @@ public class ManagersNoteService {
         var location=requireLocation(locationId,true);
         var existing=reports.findByLocationIdAndDate(locationId,date);
         if(existing.isPresent()&&existing.get().getState().equals("FINALIZED"))throw conflict("El informe ya está finalizado.");
-        var prior=existing.map(this::read).orElseGet(ManagersNoteService::blank);
+        var stored=existing.map(this::read).orElseGet(ManagersNoteService::blank);
+        var prior=refreshDraftLabels(stored);
         var next=merge(prior,input);
         long revision=existing.map(ManagersNote::getRevision).orElse(0L);
         // An identical retry of the previous revision is harmless; a differing stale draft never overwrites newer edits.
@@ -118,7 +119,7 @@ public class ManagersNoteService {
             if(existing.isPresent()&&input.revision()==revision-1&&next.equals(prior))return view(location,existing.get(),prior);
             throw conflict("El informe cambió. Recarga para revisar los datos antes de guardar.");
         }
-        if(existing.isPresent()&&next.equals(prior))return view(location,existing.get(),prior);
+        if(existing.isPresent()&&next.equals(stored))return view(location,existing.get(),prior);
         var report=existing.orElseGet(()->new ManagersNote(locationId,location.getName(),date,encode(prior)));
         report.edit(encode(next));
         return view(location,reports.saveAndFlush(report),next);
@@ -133,7 +134,7 @@ public class ManagersNoteService {
             throw conflict("El informe cambió. Recarga el informe finalizado.");
         }
         if(input.revision()!=report.getRevision())throw conflict("El informe cambió. Recarga antes de finalizar.");
-        report.finalizeReport(actor().name(),calendar.now());
+        report.finalizeReport(actor().name(),calendar.now(),encode(refreshDraftLabels(read(report))));
         return view(location,reports.saveAndFlush(report),read(report));
     }
 
@@ -150,7 +151,16 @@ public class ManagersNoteService {
             .map(t->new ChecklistView(t.key(),t.label(),t.category(),false,null,null,null)).toList());
     }
     private static ManagersNoteView blankView(BarLocation l,LocalDate date){var c=blank();return new ManagersNoteView(null,l.getId(),l.getName(),date,0,"DRAFT",c.sections(),c.checklist(),null,null);}
-    private static ManagersNoteView view(BarLocation l,ManagersNote r,Content c){return new ManagersNoteView(r.getId(),l.getId(),r.getLocationName(),r.getDate(),r.getRevision(),r.getState(),c.sections(),c.checklist(),r.getFinalizedBy(),r.getFinalizedAt());}
+    private static ManagersNoteView view(BarLocation l,ManagersNote r,Content c){return new ManagersNoteView(r.getId(),l.getId(),r.getLocationName(),r.getDate(),r.getRevision(),r.getState(),c.sections(),("DRAFT".equals(r.getState())?refreshDraftLabels(c):c).checklist(),r.getFinalizedBy(),r.getFinalizedAt());}
+    // Present the renamed task in drafts, preserving its stable key and original attribution.
+    // Finalized snapshots never pass through this projection; finalizing a draft writes its new label.
+    private static Content refreshDraftLabels(Content content){
+        return new Content(content.sections(),content.checklist().stream().map(c->{
+            if(!"CASH_BAGGED".equals(c.key())||"Aprobation of Daily Hs".equals(c.label()))return c;
+            return new ChecklistView(c.key(),"Aprobation of Daily Hs",c.category(),c.completed(),c.author(),c.initials(),
+                c.completedAt(),c.managerId(),c.managerName(),c.managerInitials(),c.recordedById());
+        }).toList());
+    }
     private Content read(ManagersNote r){
         try{return json.readValue(r.getContent(),Content.class);}catch(JsonProcessingException e){throw new IllegalStateException("Managers Notes content invalid",e);}
     }
