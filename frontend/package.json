@@ -4,7 +4,7 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "postinstall": "node scripts/patch-runonweb.mjs",
+    "postinstall": "node scripts/patch-runonweb.mjs && node scripts/copy-pdf-fonts.mjs",
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "eslint .",
@@ -17,6 +17,7 @@
   "dependencies": {
     "@vitejs/plugin-react": "latest",
     "pdf-lib": "1.17.1",
+    "pdfjs-dist": "5.7.284",
     "react": "latest",
     "react-dom": "latest",
     "react-router-dom": "latest",
