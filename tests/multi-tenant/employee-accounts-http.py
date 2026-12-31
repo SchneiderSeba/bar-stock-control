@@ -1,5 +1,7 @@
 import http.cookiejar,json,urllib.request,urllib.error,os
 BASE=os.environ.get('BARSTOCK_TEST_HTTP','http://127.0.0.1:8080/api')
+with urllib.request.urlopen(BASE.removesuffix('/api')+'/employee',timeout=15) as page:
+    assert page.status==200 and 'text/html' in page.headers.get('Content-Type',''), 'Employee SPA route must load directly'
 def client():
     opener=urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()));actor=None
     def call(path,method='GET',body=None,expect=200,headers=None):
