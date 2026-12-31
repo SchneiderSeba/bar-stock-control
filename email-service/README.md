@@ -14,3 +14,25 @@ El backend conserva el orden y destinatario dentro de su empresa y toma el conta
 `POST /delivery-status` exige el mismo Bearer interno y recibe exclusivamente UUID de Resend, destinatario y asunto. No acepta una URL ni devuelve cuerpo del mensaje; consulta HTTPS GET fijo a Resend, verifica los tres campos y devuelve un estado normalizado. Límites: una consulta por segundo global por instancia, cuatro solicitudes simultáneas compartidas y timeout de 8 segundos; backend limita por pedido a una consulta/minuto. No se reintenta un envío desde este endpoint, incluso si hay un rebote. Funciona independientemente de `MAIL_SEND_ENABLED`.
 
 La API de consulta de Resend requiere una clave con Full access (https://resend.com/docs/dashboard/api-keys/permissions); la clave opcional dedicada `RESEND_STATUS_API_KEY` debe estar **solo** en el microservicio privado, no en el backend ni en el navegador (la clave actual de envío se conserva). Si el alcance adicional no es aceptable, dejarla sin configurar y reconciliar manualmente desde el dashboard. No se crea ninguna clave ni se activa automáticamente. Usar únicamente UUID de la orden y verificar coincidencia de asunto/destinatario; no volcar datos de Resend a logs. Una consulta no comprueba lectura humana y jamás autoriza reenvío automático.
+
+## Lectura MyAdmin Cloud (opcional)
+`GET /internal/telemetry` se habilita con `MYADMIN_TELEMETRY_ENABLED=true`
+y un `MYADMIN_TELEMETRY_READ_TOKEN` aleatorio propio del servicio (32–256
+caracteres, distinto de MAIL_INTERNAL_TOKEN). No habilita el envío de correo.
+Validación de token exclusivamente por Bearer y comparación constante de hashes;
+404 por defecto, 401 sin token, JSON 200 no-store con token válido. No necesita
+ninguna clave de Resend nueva ni envía tráfico a MyAdmin. Usar HTTPS en ingreso
+autorizado y permitir la consulta solo al colector. El backend del producto
+mantiene su flujo habitual independientemente de MyAdmin.
+
+La métrica `email_accepted` cuenta respuestas del proveedor con referencia válida;
+`email_failed` cuenta intentos reales rechazados o ambiguos, no errores de
+validación/auth antes del envío. No equivalen a correos únicos ni entregados;
+la misma operación puede intentarse de nuevo según el flujo existente.
+`resend` refleja el último resultado operativo reciente, unknown sin evidencia;
+el servicio no realiza solicitudes de prueba. No se exportan identificadores de
+correo, destinatarios, asuntos, cuerpo o documentos. Conservación de contadores
+en memoria desde el inicio del proceso, nunca reset al consultar; ventana
+de latencia configurable en `MYADMIN_TELEMETRY_LATENCY_WINDOW_SECONDS`.
+Ver [contrato y variables](../docs/modules/plataforma/README.md).
+Pruebas: `npm test` con receptor local y proveedores sintéticos.

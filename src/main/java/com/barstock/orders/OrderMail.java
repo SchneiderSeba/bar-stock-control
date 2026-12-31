@@ -16,6 +16,8 @@ public class OrderMail {
     private final boolean enabled;
     private final ObjectMapper json;
     private final HttpClient client;
+    @org.springframework.beans.factory.annotation.Autowired(required=false) private com.barstock.telemetry.MyAdminTelemetry telemetry;
+    private void observed(String state){if(telemetry!=null)telemetry.emailService(state);}
     public OrderMail(@Value("${BARSTOCK_PO_MAIL_ENABLED:false}") boolean enabled,
         @Value("${BARSTOCK_PO_MAIL_URL:}") String baseUrl,
         @Value("${BARSTOCK_PO_MAIL_TOKEN:}") String token,
@@ -43,12 +45,13 @@ public class OrderMail {
         try{
             var response=client.send(request("/status",Duration.ofMillis(1600)).GET().build(),HttpResponse.BodyHandlers.ofString());
             var body=json.readTree(response.body());
-            if(response.statusCode()==200&&"ready".equals(body.path("code").asText()))return null;
+            if(response.statusCode()==200&&"ready".equals(body.path("code").asText())){observed("up");return null;}
+            observed("down");
             if(response.statusCode()==503&&"not_configured".equals(body.path("code").asText()))
                 return "Servicio de correo activo; Resend aún no está configurado.";
             return "Servicio de correo no disponible. Revisa su configuración.";
         }catch(InterruptedException ex){Thread.currentThread().interrupt();return "Consulta de correo interrumpida.";}
-        catch(Exception ex){return "Servicio de correo no disponible. Puedes guardar pedidos y descargarlos.";}
+        catch(Exception ex){observed("down");return "Servicio de correo no disponible. Puedes guardar pedidos y descargarlos.";}
     }
     public static boolean validEmail(String value){
         if(value==null||value.isBlank()||value.length()>180||value.contains("\r")||value.contains("\n"))return false;

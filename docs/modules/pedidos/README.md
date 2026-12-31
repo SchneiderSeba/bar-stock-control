@@ -63,3 +63,17 @@ El envío aceptado conserva el UUID devuelto por Resend en `purchase_orders.prov
 Desde el pedido, un administrador de su empresa puede consultar la entrega con `POST /api/purchase-orders/{id}/delivery-status`, sin editar la orden ni enviar correo. Demo y Master no consultan Resend. Cada orden admite una consulta por minuto; el microservicio también limita concurrencia y frecuencia. Para pedidos históricos sin UUID o envíos inciertos, buscar manualmente en Resend la referencia exacta (asunto con número de pedido y destinatario). Introducir su UUID en la vista: el servicio confirma UUID, destinatario único y asunto del snapshot inmutable antes de guardar la asociación, fecha y actor. No se inventan referencias anteriores ni se reenvían órdenes inciertas. Si no se encuentra el mensaje, verificar con el proveedor antes de crear cualquier nuevo pedido; un fallo de consulta no prueba que no hubo envío. Los estados de actividad/indefinidos no sustituyen un resultado terminal ya observado.
 
 **Rollout:** ejecutar como propietario, tras verificar backup y restauración en staging, `psql -f database/multi-tenant/purchase-order-delivery.sql` antes de desplegar backend (migración aditiva V12 en `public` y `barstock_demo`, sin permisos DDL al runtime). Mantener aislado el servicio de correo. Configurar opcionalmente `RESEND_STATUS_API_KEY` solo en dicho servicio; la consulta requiere permiso Full access de Resend (no elevar ni reemplazar la clave de envío). Revisar si la exposición de ese permiso es aceptable antes de activarlo. Sin clave, el envío sigue funcionando y el estado de consulta avisa que no está configurado. No almacenar la clave en frontend, backend, logs o repo. Ver `email-service/README.md`.
+
+### Telemetría de pedidos (opcional, MyAdmin Cloud)
+Cuando el operador habilita la lectura protegida de telemetría (ver [Plataforma](../plataforma/README.md)),
+`PurchaseOrders.java` incrementa contadores en memoria únicamente después de
+transiciones confirmadas por la transacción: `orders_created` (nuevo pedido, no
+reintento idempotente), `orders_sent` (aceptación confirmada o reconciliada, no
+entrega), `orders_failed` (intento de envío rechazado o incierto persistido, no
+validación previa), `orders_delivered` (transición observada a entregado durante
+una consulta de estado). Son transiciones, no conteo histórico de pedidos únicos;
+se excluyen pedidos de prueba, y no se ejecutan consultas adicionales ni envíos.
+`OrderMail.java` deja evidencia reciente de disponibilidad del servicio de correo
+en sus consultas existentes. El colector recibe únicamente agregados acumulados;
+no recibe referencias, destinatarios, documentos, ni datos de ninguna empresa.
+No cambia la interfaz de pedidos ni las reglas de envío o BD.
