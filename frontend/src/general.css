@@ -77,3 +77,8 @@
 @media (min-width: 551px) { .general-metrics { grid-template-columns: repeat(3,minmax(0,1fr)); } }
 @media (max-width: 768px) { .labor-calendar { min-width: 620px; } .general-page > .card:has(.labor-calendar) { overflow-x: auto; } }
 @media (max-width: 550px) { .general-metrics { grid-template-columns: minmax(0,1fr); } .employee-actions { flex-wrap: wrap; } }
+
+.employee-credentials-dialog{margin:auto;padding:14px;max-width:calc(100% - 24px)}
+.employee-credentials-dialog::backdrop{background:var(--scrim)}
+.employee-credentials-dialog .modal-head{margin:-14px -14px 12px}
+.employee-credentials-dialog input{width:100%;min-width:0}

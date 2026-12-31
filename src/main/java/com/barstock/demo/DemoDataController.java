@@ -167,7 +167,7 @@ public class DemoDataController {
     }
 
     private TipEmployee employee(String name, TipEmployee.Team team, TipEmployee.Sector sector, String position, String wage) {
-        return labor.create(new GeneralLaborController.EmployeeInput(name, team, sector, position, null, null, money(wage), true));
+        return java.util.Objects.requireNonNull(labor.create(new GeneralLaborController.EmployeeInput(name, team, sector, position, null, null, money(wage), true)).getBody()).employee();
     }
 
     private void report(LocalDate date, String count, String ml, boolean apply) throws Exception {

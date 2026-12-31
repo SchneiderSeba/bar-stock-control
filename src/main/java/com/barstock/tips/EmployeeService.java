@@ -18,6 +18,7 @@ import java.util.Objects;
 @Service
 public class EmployeeService {
     public record Profile(TipEmployee.Sector sector, String position, String email, String phone, BigDecimal hourlyCost, Long homeLocationId) {}
+    public record Creation(TipEmployee employee,EmployeeAccounts.TemporaryCredentials temporaryCredentials){}
 
     private static final List<TipPeriod.Status> CLOSED = List.of(TipPeriod.Status.CONFIRMED, TipPeriod.Status.PAID);
     private final TipEmployeeRepository employees;
@@ -38,14 +39,19 @@ public class EmployeeService {
     }
 
     @Transactional
-    public TipEmployee create(String name, TipEmployee.Team team, boolean active, Profile profile) {
+    public Creation create(String name, TipEmployee.Team team, boolean active, Profile profile) {
         accounts.lockCompany();
         if(profile!=null)accounts.validateLocation(profile.homeLocationId());
         TipEmployee employee=new TipEmployee();
         if(profile!=null)applyPosition(employee,profile.position(),true);
         apply(employee,name,team,active,profile);
-        employee.setUserId(accounts.provisionPlaceholder(employee.getName()));
-        return employees.save(employee);
+        EmployeeAccounts.TemporaryCredentials credential=null;
+        if(profile!=null&&profile.email()!=null&&!profile.email().isBlank()&&accounts.emailProvisioningEnabled()){
+            credential=accounts.provisionEmail(employee.getName(),profile.email(),profile.sector(),active);
+            employee.setEmail(credential.login());employee.setUserId(credential.accountId());
+        }else employee.setUserId(accounts.provisionPlaceholder(employee.getName()));
+        // Insert both rows or neither; credentials are returned only after transaction commit.
+        return new Creation(employees.saveAndFlush(employee),credential);
     }
 
     @Transactional

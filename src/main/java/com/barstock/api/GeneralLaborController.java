@@ -3,6 +3,11 @@ package com.barstock.api;
 import com.barstock.model.*;
 import com.barstock.repository.LaborTargetRepository;
 import com.barstock.tips.EmployeeService;
+import com.barstock.tenant.EmployeeAccounts;
+import com.fasterxml.jackson.annotation.JsonUnwrapped;
+import com.fasterxml.jackson.annotation.JsonInclude;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ResponseEntity;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.*;
 import org.springframework.http.HttpStatus;
@@ -27,6 +32,7 @@ public class GeneralLaborController {
             @NotNull TipEmployee.Sector sector, @Size(max = 120) String position, @Email @Size(max = 180) String email,
             @Size(max = 60) String phone, @DecimalMin("0") @Digits(integer = 8, fraction = 2) BigDecimal hourlyCost,
             boolean active, @Positive Long homeLocationId) {
+        public EmployeeInput{email=email==null?null:email.strip();}
         public EmployeeInput(String name, TipEmployee.Team team, TipEmployee.Sector sector, String position, String email,
                              String phone, BigDecimal hourlyCost, boolean active){this(name,team,sector,position,email,phone,hourlyCost,active,null);}
         EmployeeService.Profile profile() {
@@ -47,10 +53,13 @@ public class GeneralLaborController {
         return employees.get(id);
     }
 
+    public record EmployeeCreated(@JsonUnwrapped TipEmployee employee,
+        @JsonInclude(JsonInclude.Include.NON_NULL) EmployeeAccounts.TemporaryCredentials temporaryCredentials){}
     @PostMapping("/employees")
-    @ResponseStatus(HttpStatus.CREATED)
-    public TipEmployee create(@Valid @RequestBody EmployeeInput input) {
-        return employees.create(input.name(), input.team(), input.active(), input.profile());
+    public ResponseEntity<EmployeeCreated> create(@Valid @RequestBody EmployeeInput input) {
+        var result=employees.create(input.name(),input.team(),input.active(),input.profile());
+        return ResponseEntity.status(HttpStatus.CREATED).cacheControl(CacheControl.noStore())
+                .body(new EmployeeCreated(result.employee(),result.temporaryCredentials()));
     }
 
     @PutMapping("/employees/{id}")
