@@ -20,11 +20,20 @@ public class EmployeeAccountController {
                         @NotBlank @Size(min=5,max=250) String reason){
         @Override public String toString(){return "[employee setup]";}
     }
+    public record Email(@NotNull @Positive Long accountId,@NotBlank @Size(max=180) String expectedLogin,
+                        @Size(max=180) String expectedContactEmail,@NotNull Boolean expectedPlaceholder,
+                        @NotNull Boolean expectedManagementEligible,@NotNull Boolean expectedEmployeeActive,
+                        @NotBlank @Size(max=180) String email,Boolean active,
+                        @NotNull @AssertTrue Boolean confirmed,@NotBlank @Size(min=5,max=250) String reason){}
     public record Link(@NotNull @Positive Long accountId,@NotNull @Positive Long candidateId,@NotBlank @Size(min=5,max=250) String reason){}
     public record Role(@NotNull @Positive Long accountId,@NotBlank @Pattern(regexp="EMPLOYEE|COMPANY_ADMIN") String role,@NotBlank @Size(min=5,max=250) String reason){}
     @GetMapping("/api/employee/me") public ResponseEntity<?> own(){return noStore(accounts.self());}
     @GetMapping("/api/admin/employees/{id}/account") public ResponseEntity<?> get(@PathVariable long id){return noStore(accounts.get(id));}
     @PutMapping("/api/admin/employees/{id}/account/setup") public ResponseEntity<?> setup(@PathVariable long id,@Valid @RequestBody Setup input){return noStore(accounts.setup(id,input.accountId(),input.username(),input.temporaryPassword(),input.active(),input.reason()));}
+    @PutMapping("/api/admin/employees/{id}/account/email") public ResponseEntity<?> email(@PathVariable long id,@Valid @RequestBody Email input){
+        return noStore(accounts.changeEmail(id,input.accountId(),input.expectedLogin(),input.expectedContactEmail(),
+          input.expectedPlaceholder(),input.expectedManagementEligible(),input.expectedEmployeeActive(),input.email(),input.active(),input.reason()));
+    }
     @PutMapping("/api/admin/employees/{id}/account/link") public ResponseEntity<?> link(@PathVariable long id,@Valid @RequestBody Link input){return noStore(accounts.link(id,input.accountId(),input.candidateId(),input.reason()));}
     @PutMapping("/api/admin/employees/{id}/account/role") public ResponseEntity<?> role(@PathVariable long id,@Valid @RequestBody Role input){return noStore(accounts.role(id,input.accountId(),input.role(),input.reason()));}
     @ExceptionHandler({MethodArgumentNotValidException.class,HttpMessageNotReadableException.class})

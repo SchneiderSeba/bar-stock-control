@@ -77,8 +77,10 @@ public class CompanyAccounts {
         // Serialize account status decisions within each company (also with company suspension).
         boolean active=db.query("SELECT active FROM public.companies WHERE id=? FOR UPDATE",(rs,n)->rs.getBoolean(1),scope.companyId())
                 .stream().findFirst().orElseThrow(CompanyAccounts::forbidden);
-        var actor=users.lockByEmail(scope.actor()).orElseThrow(CompanyAccounts::forbidden);
-        if(!actor.isActive()||actor.getMustChangePassword()||actor.getSessionVersion()!=scope.sessionVersion()
+        // An old authenticated email can be recycled. Only the original immutable actor ID may authorize changes.
+        if(scope.actorId()==null)throw forbidden();
+        var actor=users.lockById(scope.actorId()).orElseThrow(CompanyAccounts::forbidden);
+        if(!Objects.equals(actor.getEmail(),scope.actor())||!actor.isActive()||actor.getMustChangePassword()||actor.getSessionVersion()!=scope.sessionVersion()
                 ||(scope.master()?!("MASTER".equals(actor.getRole())&&actor.getCompanyId()==null&&scope.reason()!=null&&scope.reason().trim().length()>=5)
                  :!active||!"COMPANY_ADMIN".equals(actor.getRole())||!Objects.equals(actor.getCompanyId(),scope.companyId())))
             throw forbidden();

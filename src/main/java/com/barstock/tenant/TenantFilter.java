@@ -23,6 +23,7 @@ public final class TenantFilter extends OncePerRequestFilter {
                 !path.equals("/api/auth/login")&&!path.equals("/api/auth/csrf")&&!path.equals("/api/auth/config")){
                 var session=req.getSession(false);var user=users.findByEmail(auth.getName()).orElse(null);
                 if(user==null||!user.isActive()||!"EMPLOYEE".equals(user.getRole())||session==null||
+                  !user.getId().equals(session.getAttribute("barstock.auth.accountId"))||
                   !Long.valueOf(user.getSessionVersion()).equals(session.getAttribute("barstock.auth.sessionVersion"))){res.sendError(401);return;}
                 if(user.getMustChangePassword()&&!path.equals("/api/auth/me")&&!path.equals("/api/auth/password")&&!path.equals("/api/auth/logout")){res.sendError(403);return;}
             }
@@ -36,7 +37,8 @@ public final class TenantFilter extends OncePerRequestFilter {
         if(session==null||!Boolean.TRUE.equals(session.getAttribute("barstock.multitenant.authenticated"))){res.sendError(401,"Inicia sesión nuevamente");return;}
         var auth=SecurityContextHolder.getContext().getAuthentication();
         AppUser user=auth==null?null:users.findByEmail(auth.getName()).orElse(null);
-        if(user==null||!user.isActive()||!Long.valueOf(user.getSessionVersion()).equals(session.getAttribute("barstock.auth.sessionVersion"))||!auth.getAuthorities().stream().anyMatch(a->a.getAuthority().equals("ROLE_"+user.getRole()))){
+        if(user==null||!user.isActive()||!user.getId().equals(session.getAttribute("barstock.auth.accountId"))||
+                  !Long.valueOf(user.getSessionVersion()).equals(session.getAttribute("barstock.auth.sessionVersion"))||!auth.getAuthorities().stream().anyMatch(a->a.getAuthority().equals("ROLE_"+user.getRole()))){
             // A disabled, recovered, or password-rotated account cannot revive a previous cookie.
             try{session.invalidate();}catch(IllegalStateException ignored){}
             SecurityContextHolder.clearContext();
@@ -78,7 +80,7 @@ public final class TenantFilter extends OncePerRequestFilter {
         // Master support must not trigger irreversible external supplier contact.
         if(master&&path.matches("/api/purchase-orders/[^/]+/send")){res.sendError(403);return;}
         if(master)companies.record(user.getEmail(),id,"SUPPORT "+req.getMethod(),reason);
-        try(var scope=TenantContext.enter(new TenantContext.Scope(id,user.getEmail(),master?reason:"",master,company.replyTo(),user.getSessionVersion()))){
+        try(var scope=TenantContext.enter(new TenantContext.Scope(id,user.getEmail(),master?reason:"",master,company.replyTo(),user.getSessionVersion(),user.getId()))){
             chain.doFilter(req,res);
         }catch(IOException|ServletException e){throw e;}catch(Exception e){throw new ServletException(e);}
     }

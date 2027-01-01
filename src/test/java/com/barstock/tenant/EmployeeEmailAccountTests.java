@@ -22,13 +22,14 @@ class EmployeeEmailAccountTests {
     private final CompanyAccounts lifecycle=mock(CompanyAccounts.class);
     private final WorkspaceDataSource workspace=mock(WorkspaceDataSource.class);
     private final UserRepository users=mock(UserRepository.class);
+    private final TipEmployeeRepository employees=mock(TipEmployeeRepository.class);
     private final BCryptPasswordEncoder passwords=new BCryptPasswordEncoder(4);
     private final TenantContext.Scope scope=new TenantContext.Scope(71L,"fixture-admin@example.invalid","",false,"",0);
     private EmployeeAccounts accounts;
     @BeforeEach void fixture(){
         when(companies.enabled()).thenReturn(true);when(lifecycle.lockCompanyAndActor()).thenReturn(scope);
         when(users.saveAndFlush(any(AppUser.class))).thenAnswer(call->{AppUser u=call.getArgument(0);ReflectionTestUtils.setField(u,"id",101L);return u;});
-        accounts=new EmployeeAccounts(companies,lifecycle,workspace,mock(TipEmployeeRepository.class),users,mock(BarLocationRepository.class),mock(JdbcTemplate.class),passwords);
+        accounts=new EmployeeAccounts(companies,lifecycle,workspace,employees,users,mock(BarLocationRepository.class),mock(JdbcTemplate.class),passwords);
     }
     @Test void createsIndividualBcryptCredentialFromNormalizedEmailAndSector()throws Exception{
         try(var ignored=TenantContext.enter(scope)){
@@ -70,5 +71,71 @@ class EmployeeEmailAccountTests {
             assertEquals(HttpStatus.FORBIDDEN,assertThrows(ResponseStatusException.class,()->accounts.provisionEmail("Fixture","admin@example.invalid",TipEmployee.Sector.MANAGERS,true)).getStatusCode());
         }
         verify(users,never()).saveAndFlush(any());verify(companies,never()).record(anyString(),anyLong(),anyString(),anyString());
+    }
+
+    private AppUser linkedFixture(boolean pending,TipEmployee.Sector sector,boolean active){
+        var e=new TipEmployee();ReflectionTestUtils.setField(e,"id",201L);e.setUserId(101L);
+        e.setName("Synthetic employee");e.setEmail(pending?null:"old-contact@example.invalid");
+        e.setSector(sector);e.setActive(active);e.setTeam(TipEmployee.Team.FLOOR);
+        var u=new AppUser();ReflectionTestUtils.setField(u,"id",101L);u.setCompanyId(71L);
+        u.setEmail(pending?"employee-pending":"old-login@example.invalid");u.setActive(!pending&&active);
+        u.setPasswordHash(pending?"{unusable}fixture":passwords.encode("ExistingSynthetic123"));u.setMustChangePassword(pending);
+        u.setRole("EMPLOYEE");u.setSessionVersion(7);
+        when(employees.findLockedById(201L)).thenReturn(java.util.Optional.of(e));
+        when(users.lockByIdAndCompany(101L,71L)).thenReturn(java.util.Optional.of(u));
+        return u;
+    }
+
+    @Test void explicitlyRenamesExistingAccountAndContactWithoutChangingCredentialsOrRole()throws Exception{
+        var u=linkedFixture(false,TipEmployee.Sector.MANAGERS,true);String hash=u.getPasswordHash();
+        try(var ignored=TenantContext.enter(scope)){
+            var result=accounts.changeEmail(201,101,"old-login@example.invalid","old-contact@example.invalid",
+                    false,true,true," NEW-LOGIN@Example.Invalid ",null,"Verified identity");
+            assertEquals("new-login@example.invalid",result.account().login());assertEquals(result.account().login(),result.contactEmail());
+            assertEquals("EMPLOYEE",u.getRole());assertEquals(hash,u.getPasswordHash());assertFalse(u.getMustChangePassword());
+            assertTrue(u.isActive());assertEquals(8,u.getSessionVersion());assertNull(result.temporaryCredentials());
+            verify(employees).saveAndFlush(argThat(e->e.getEmail().equals(result.contactEmail())&&e.getUserId()==101L));
+            verify(companies).record(eq(scope.actor()),eq(scope.companyId()),eq("CHANGE_EMPLOYEE_LOGIN"),anyString());
+        }
+    }
+    @Test void pendingAccountReusesIdentityAndIssuesOnlyOneTemporaryCredential()throws Exception{
+        var u=linkedFixture(true,TipEmployee.Sector.MANAGERS,true);
+        try(var ignored=TenantContext.enter(scope)){
+            var result=accounts.changeEmail(201,101,"employee-pending",null,true,true,true,
+                    "manager@example.invalid",true,"Verified identity");
+            assertEquals(101L,result.temporaryCredentials().accountId());assertEquals("COMPANY_ADMIN",u.getRole());
+            assertTrue(u.isActive());assertTrue(u.getMustChangePassword());assertEquals(8,u.getSessionVersion());
+            assertTrue(passwords.matches(result.temporaryCredentials().temporaryPassword(),u.getPasswordHash()));
+            assertFalse(result.toString().contains(result.temporaryCredentials().temporaryPassword()));
+            assertEquals(HttpStatus.CONFLICT,assertThrows(ResponseStatusException.class,()->accounts.changeEmail(201,101,
+                "employee-pending",null,true,true,true,"manager@example.invalid",true,"Verified identity")).getStatusCode());
+            verify(users).saveAndFlush(u);
+        }
+    }
+    @Test void staleSnapshotCrossTenantAndDuplicateAreRejectedBeforeMutation()throws Exception{
+        var u=linkedFixture(false,TipEmployee.Sector.FLOOR,true);
+        try(var ignored=TenantContext.enter(scope)){
+            assertEquals(HttpStatus.CONFLICT,assertThrows(ResponseStatusException.class,()->accounts.changeEmail(201,101,
+                "old-login@example.invalid","stale@example.invalid",false,false,true,"fresh@example.invalid",null,"Verified identity")).getStatusCode());
+            when(users.existsByEmailIgnoreCaseAndIdNot("reserved@example.invalid",101L)).thenReturn(true);
+            assertEquals(HttpStatus.CONFLICT,assertThrows(ResponseStatusException.class,()->accounts.changeEmail(201,101,
+                "old-login@example.invalid","old-contact@example.invalid",false,false,true,"reserved@example.invalid",null,"Verified identity")).getStatusCode());
+            when(employees.findLockedById(999L)).thenReturn(java.util.Optional.empty());
+            assertEquals(HttpStatus.NOT_FOUND,assertThrows(ResponseStatusException.class,()->accounts.changeEmail(999,101,
+                "old-login@example.invalid","old-contact@example.invalid",false,false,true,"fresh@example.invalid",null,"Verified identity")).getStatusCode());
+            assertEquals("old-login@example.invalid",u.getEmail());assertEquals(7,u.getSessionVersion());
+            verify(users,never()).saveAndFlush(any());verify(employees,never()).saveAndFlush(any());
+        }
+    }
+    @Test void inactivePendingCannotBeActivatedAndExistingAccountCannotChangeStateViaEmail()throws Exception{
+        linkedFixture(true,TipEmployee.Sector.FLOOR,false);
+        try(var ignored=TenantContext.enter(scope)){
+            assertEquals(HttpStatus.CONFLICT,assertThrows(ResponseStatusException.class,()->accounts.changeEmail(201,101,"employee-pending",
+                null,true,false,false,"fresh@example.invalid",true,"Verified identity")).getStatusCode());
+            linkedFixture(false,TipEmployee.Sector.FLOOR,true);
+            assertEquals(HttpStatus.BAD_REQUEST,assertThrows(ResponseStatusException.class,()->accounts.changeEmail(201,101,"old-login@example.invalid",
+                "old-contact@example.invalid",false,false,true,"fresh@example.invalid",false,"Verified identity")).getStatusCode());
+            verify(users,never()).saveAndFlush(any());
+        }
     }
 }
