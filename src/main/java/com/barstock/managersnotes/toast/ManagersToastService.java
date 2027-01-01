@@ -245,6 +245,7 @@ public class ManagersToastService {
     }
     private void run(Claim claim,boolean interactive){
         try {
+            if(Thread.currentThread().isInterrupted())throw new Hold("Lectura Toast interrumpida.");
             Config c=claim.config();
             var token=secrets.decrypt(c.cipher(),company(),c.locationId(),c.restaurant());
             Source client=source.open(c.restaurant(),token);
@@ -260,14 +261,29 @@ public class ManagersToastService {
         }
     }
 
-    /** Used by scheduled tenant worker, not a public endpoint. One due report/location/tick in order. */
-    public void runDueForTenant(){
-        if(!scheduling||!externalAllowed()||!secrets.available())return;
-        var configs=db.query("SELECT * FROM manager_toast_configs WHERE auto_enabled=true ORDER BY location_id",CONFIG_ROW);
-        for(Config c:configs){
-            try{Claim claim=claim(c.locationId(),c.next(),true);if(claim!=null)run(claim,false);}
-            catch(RuntimeException ignored){/* isolated location failure; the next scheduled cycle can retry */}
-        }
+    /** A lightweight scheduling candidate, never a credential or a durable claim. */
+    public record DueReport(long locationId,LocalDate day) {}
+
+    /** Read candidates under the current tenant scope. No HTTP, lease acquisition or credential loading. */
+    public List<DueReport> dueReportsForTenant(){
+        if(!scheduling||!externalAllowed()||!secrets.available())return List.of();
+        Instant now=calendar.now();
+        return db.query("SELECT location_id,first_day,final_day,lease_token,lease_until,last_attempt,last_attempt_day "
+            +"FROM manager_toast_configs WHERE auto_enabled=true ORDER BY location_id",(r,n)->{
+            LocalDate last=date(r,"final_day"),day=last==null?date(r,"first_day"):last.plusDays(1);
+            Instant cut=cutoff(day),lease=instant(r,"lease_until"),attempt=instant(r,"last_attempt");
+            if(now.isBefore(cut)||(r.getString("lease_token")!=null&&lease!=null&&now.isBefore(lease)))return null;
+            if(attempt!=null&&day.equals(date(r,"last_attempt_day"))&&!attempt.isBefore(cut)
+                    &&now.isBefore(attempt.plusSeconds(300)))return null;
+            return new DueReport(r.getLong("location_id"),day);
+        }).stream().filter(Objects::nonNull).toList();
+    }
+
+    /** Called by one scoped worker. Stale candidates cannot advance the newly eligible day. */
+    public void runScheduledReport(DueReport due){
+        if(Thread.currentThread().isInterrupted()||!scheduling||!externalAllowed()||!secrets.available())return;
+        Claim claim=claim(due.locationId(),due.day(),true);
+        if(claim!=null)run(claim,false);
     }
     private void publish(Claim claim,Result result){
         tx.executeWithoutResult(s->{

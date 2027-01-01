@@ -117,10 +117,16 @@ class ManagersToastIntegrationTests {
             when(source.open(anyString(),any())).thenReturn(fixture);
             mvc.perform(put(ADMIN+location).with(csrf()).contentType(MediaType.APPLICATION_JSON)
                 .content(connection("scheduled-restaurant",DAY,0,true).replace("\"autoEnabled\":false","\"autoEnabled\":true"))).andExpect(status().isOk());
-            service.runDueForTenant();verifyNoInteractions(source);
+            assertTrue(service.dueReportsForTenant().isEmpty());verifyNoInteractions(source);
             time("2026-12-31T00:00:30Z");
-            service.runDueForTenant();assertEquals("FINAL",service.get(location,DAY).state());
-            service.runDueForTenant();verify(source,times(1)).open(anyString(),any());
+            var candidate=new ManagersToastService.DueReport(location,DAY);
+            assertEquals(List.of(candidate),service.dueReportsForTenant());
+            service.runScheduledReport(candidate);assertEquals("FINAL",service.get(location,DAY).state());
+            assertTrue(service.dueReportsForTenant().isEmpty());
+            time("2027-01-01T00:00:30Z");
+            assertEquals(List.of(new ManagersToastService.DueReport(location,DAY.plusDays(1))),service.dueReportsForTenant());
+            service.runScheduledReport(candidate); // a queued duplicate must not read the new day
+            verify(source,times(1)).open(anyString(),any());
         }finally{db.update("UPDATE manager_toast_configs SET auto_enabled=false WHERE restaurant_guid=?",id("scheduled-restaurant"));reset(calendar);}
     }
 
