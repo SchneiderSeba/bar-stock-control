@@ -20,7 +20,7 @@ def client():
         assert code in (expect if isinstance(expect,tuple) else (expect,)),(path,code,expect)
         out=json.loads(raw) if code<400 and raw.startswith((b'{',b'[')) else None
         if path=='/auth/login' and code==200:actor=out['id']
-        if path=='/general/employees' and method=='POST' and code==201:assert 'no-store' in cache
+        if (path=='/general/employees' and method=='POST' and code==201) or (path.endswith('/account/email') and code==200):assert 'no-store' in cache
         return out
     return call
 def login(c,email,password,expect=200):return c('/auth/login','POST',{'email':email,'password':password},expect=expect)
@@ -67,3 +67,65 @@ assert sum(x is not None for x in outcomes)==1
 assert sum(counts(c)[0] for c in [ca,cb])==before_a[0]+before_b[0]+1
 assert sum(counts(c)[1] for c in [ca,cb])==before_a[1]+before_b[1]+1
 print('Email-account creation, role, first login, no leakage on reads, collision and authorization regressions PASS')
+
+# Explicit identity changes preserve credentials and role, including after a separate contact edit.
+def email_change(c,e,new_email,activate=None,expect=200,headers=None,overrides=None):
+    a=account(c,e);profile=c('/general/employees/'+str(e['id']))
+    data={'accountId':a['id'],'expectedLogin':a['login'],'expectedContactEmail':profile.get('email'),
+          'expectedPlaceholder':a['placeholder'],'expectedManagementEligible':a['managementEligible'],
+          'expectedEmployeeActive':profile['active'],'email':new_email,'active':activate,
+          'confirmed':True,'reason':'Verified synthetic identity'}
+    data.update(overrides or {})
+    return c('/admin/employees/'+str(e['id'])+'/account/email','PUT',data,expect=expect,headers=headers)
+def profile(c,e):return c('/general/employees/'+str(e['id']))
+old_login=credential['login'];old_employee_id=waiter['id'];old_account_id=waiter['userId']
+email_change(ca,waiter,'ordinary-email@example.invalid',expect=409)
+email_change(ca,waiter,'email-admin-b@example.invalid',expect=409)
+email_change(ca,waiter,'fresh-account-email@example.invalid',expect=409,overrides={'expectedContactEmail':'stale@example.invalid'})
+email_change(ca,waiter,'fresh-account-email@example.invalid',expect=400,overrides={'confirmed':False})
+assert profile(ca,waiter)['email']=='changed-contact@example.invalid'
+assert account(ca,waiter)['login']==old_login
+# An untouched cookie must stay invalid even if the old login is assigned again and the generation matches.
+old_cookie=client();login(old_cookie,old_login,'WaiterFinal12345')
+renamed=email_change(ca,waiter,'  FRESH-ACCOUNT-EMAIL@Example.Invalid  ')
+assert renamed['account']['id']==old_account_id and renamed['account']['role']=='EMPLOYEE'
+assert renamed['account']['active'] and not renamed['account']['mustChangePassword'] and 'temporaryCredentials' not in renamed
+assert renamed['contactEmail']=='fresh-account-email@example.invalid' and profile(ca,waiter)['email']==renamed['contactEmail']
+assert profile(ca,waiter)['id']==old_employee_id and profile(ca,waiter)['userId']==old_account_id
+login(client(),old_login,'WaiterFinal12345',401)
+fresh=client();login(fresh,renamed['contactEmail'],'WaiterFinal12345');assert fresh('/employee/me')['id']==old_employee_id
+user('/auth/me',expect=401)
+recycled=create(cb,body('Recycled login fixture',old_login));recycled_cred=recycled['temporaryCredentials']
+recycled_user=client();login(recycled_user,old_login,recycled_cred['temporaryPassword']);change(recycled_user,recycled_cred['temporaryPassword'],'RecycledFinal12345')
+assert recycled_user('/employee/me')['id']==recycled['id']
+old_cookie('/auth/me',expect=401)
+# Access provisioning reuses the disabled placeholder rather than creating another account.
+before=counts(ca);ca('/general/employees/'+str(placeholder['id']),'PUT',body('Synthetic placeholder','manual-contact@example.invalid'))
+p=account(ca,placeholder)
+issued=email_change(ca,placeholder,'manual-contact@example.invalid',True);t=issued['temporaryCredentials']
+assert issued['account']['id']==p['id']==t['accountId'] and t['role']=='EMPLOYEE' and t['active']
+assert account(ca,placeholder)['placeholder'] is False and counts(ca)==before
+assert 'temporaryCredentials' not in profile(ca,placeholder)
+pending_user=client();login(pending_user,t['login'],t['temporaryPassword']);pending_user('/employee/me',expect=403)
+change(pending_user,t['temporaryPassword'],'PendingFinal12345');assert pending_user('/employee/me')['id']==placeholder['id']
+email_change(ca,placeholder,'other@example.invalid',True,expect=400)
+# No cross-company account reads/mutations, master support cannot issue this login, and demo/ordinary users are denied.
+path='/admin/employees/'+str(placeholder['id'])+'/account/email'
+arbitrary={'accountId':p['id'],'expectedLogin':t['login'],'expectedContactEmail':t['login'],
+    'expectedPlaceholder':False,'expectedManagementEligible':False,'expectedEmployeeActive':True,
+    'email':'never-mutated@example.invalid','active':None,'confirmed':True,'reason':'Synthetic rejected transition'}
+cb(path,'PUT',arbitrary,expect=404)
+low(path,'PUT',arbitrary,expect=403)
+ca(path,'PUT',arbitrary,expect=403,headers={'X-BarStock-Workspace':'demo'})
+master(path,'PUT',arbitrary,expect=403,headers={'X-BarStock-Company':str(aid),'X-BarStock-Support-Reason':'Synthetic regression'})
+# Two companies try to rename different accounts to the same address. Exactly one profile + login pair may commit.
+r1=create(ca,body('Rename racer A','race-rename-a@example.invalid'))
+r2=create(cb,body('Rename racer B','race-rename-b@example.invalid'))
+with ThreadPoolExecutor(max_workers=2) as pool:
+    jobs=[pool.submit(email_change,c,e,'race-rename-target@example.invalid',None,(200,409)) for c,e in [(ca,r1),(cb,r2)]]
+    outcomes=[j.result() for j in jobs]
+assert sum(x is not None for x in outcomes)==1
+for i,(c,e) in enumerate([(ca,r1),(cb,r2)]):
+    expected='race-rename-target@example.invalid' if outcomes[i] else e['email']
+    assert profile(c,e)['email']==expected and account(c,e)['login']==expected
+print('Explicit email changes, placeholder activation, immutable session identity, stale snapshots, isolation and cross-company race PASS')

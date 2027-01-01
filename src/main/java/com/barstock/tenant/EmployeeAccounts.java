@@ -4,6 +4,7 @@ import com.barstock.demo.WorkspaceDataSource;
 import com.barstock.model.*;
 import com.barstock.repository.*;
 import org.springframework.http.HttpStatus;
+import com.fasterxml.jackson.annotation.JsonInclude;
 import org.springframework.dao.DataIntegrityViolationException;
 import java.security.SecureRandom;
 import com.barstock.orders.OrderMail;
@@ -35,6 +36,8 @@ public class EmployeeAccounts {
         this.users=users;this.locations=locations;this.db=db;this.passwords=passwords;
     }
     public record AccountView(Long id,String login,String role,boolean active,boolean mustChangePassword,boolean placeholder,boolean managementEligible){}
+    public record EmailUpdate(AccountView account,String contactEmail,
+                              @JsonInclude(JsonInclude.Include.NON_NULL) TemporaryCredentials temporaryCredentials){}
     public record ProfileView(Long id,String name,String position,TipEmployee.Sector sector,TipEmployee.Team team,String location){}
     /** Returned only by the committed create operation, never persisted or included in account reads. */
     public record TemporaryCredentials(Long accountId,String login,String role,boolean active,String temporaryPassword){
@@ -62,22 +65,75 @@ public class EmployeeAccounts {
     /** This must run inside the same transaction as the employee insert. Only a live company admin can issue credentials. */
     @Transactional(propagation=org.springframework.transaction.annotation.Propagation.MANDATORY)
     public TemporaryCredentials provisionEmail(String name,String rawEmail,TipEmployee.Sector sector,boolean active){
-        var scope=TenantContext.current();
-        if(scope==null||scope.master()||workspace.isDemo()||!companies.enabled())throw forbidden();
-        scope=requireAdmin(); // Revalidate active company, role, first password and session version while locked.
-        String login=rawEmail==null?"":rawEmail.strip().toLowerCase(Locale.ROOT);
-        if(!OrderMail.validEmail(login)||login.codePoints().anyMatch(Character::isWhitespace))throw bad("Introduce un email válido para el acceso.");
+        var scope=requireEmailAdmin();
+        String login=normalizedLogin(rawEmail);
         // The global identity key is unique; never disclose the owner of a conflicting identity or reset it.
         if(users.existsByEmailIgnoreCase(login))throw emailConflict();
-        byte[] entropy=new byte[24];random.nextBytes(entropy);
-        String temporary=Base64.getUrlEncoder().withoutPadding().encodeToString(entropy);
-        Arrays.fill(entropy,(byte)0);
+        String temporary=temporaryPassword();
         AppUser u=new AppUser();u.setName(name.substring(0,Math.min(120,name.length())));u.setEmail(login);
         u.setCompanyId(scope.companyId());u.setRole(sector==TipEmployee.Sector.MANAGERS?"COMPANY_ADMIN":"EMPLOYEE");
         u.setPasswordHash(passwords.encode(temporary));u.setMustChangePassword(true);u.setActive(active);
-        try{users.saveAndFlush(u);}catch(DataIntegrityViolationException ex){throw emailConflict();}
+        saveEmailIdentity(u);
         audit(scope,u,"PROVISION_EMPLOYEE_EMAIL","Employee account provisioned with temporary credential");
         return new TemporaryCredentials(u.getId(),u.getEmail(),u.getRole(),u.isActive(),temporary);
+    }
+    private TenantContext.Scope requireEmailAdmin(){
+        var scope=TenantContext.current();
+        if(scope==null||scope.master()||workspace.isDemo()||!companies.enabled())throw forbidden();
+        // Revalidate the live actor and lock the company before touching employee/account rows.
+        return requireAdmin();
+    }
+    private static String normalizedLogin(String rawEmail){
+        String login=rawEmail==null?"":rawEmail.strip().toLowerCase(Locale.ROOT);
+        if(!OrderMail.validEmail(login)||login.codePoints().anyMatch(Character::isWhitespace))throw bad("Introduce un email válido para el acceso.");
+        return login;
+    }
+    private String temporaryPassword(){
+        byte[] entropy=new byte[24];random.nextBytes(entropy);
+        String temporary=Base64.getUrlEncoder().withoutPadding().encodeToString(entropy);
+        Arrays.fill(entropy,(byte)0);
+        return temporary;
+    }
+    private void saveEmailIdentity(AppUser user){
+        // The global unique index is the last line of defense across concurrent companies.
+        try{users.saveAndFlush(user);}catch(DataIntegrityViolationException ex){throw emailConflict();}
+    }
+    private static String contact(String value){return value==null?"":value;}
+    /** Email changes are deliberate identity operations, never an implicit effect of a profile edit. */
+    @Transactional
+    public EmailUpdate changeEmail(long id,long expectedAccount,String expectedLogin,String expectedContact,
+                                  boolean expectedPlaceholder,boolean expectedManagement,boolean expectedEmployeeActive,
+                                  String email,Boolean activate,String why){
+        var scope=requireEmailAdmin();
+        TipEmployee e=employee(id,true);AppUser u=linked(e,true);
+        if(u.getId()!=expectedAccount||!Objects.equals(u.getEmail(),expectedLogin)
+                ||!contact(e.getEmail()).equals(contact(expectedContact))
+                ||placeholder(u)!=expectedPlaceholder||eligible(e)!=expectedManagement||e.isActive()!=expectedEmployeeActive)
+            throw conflict("La ficha o cuenta cambió. Vuelve a abrirla y confirma de nuevo.");
+        if(u.getEmail().equals(scope.actor()))throw conflict("No puedes cambiar tu propio email de acceso desde esta ficha.");
+        if(!Set.of("EMPLOYEE","COMPANY_ADMIN").contains(u.getRole())||("COMPANY_ADMIN".equals(u.getRole())&&!eligible(e)))
+            throw conflict("Revisa la vinculación y el rol de la cuenta.");
+        String login=normalizedLogin(email),note=reason(why);
+        boolean pending=placeholder(u);
+        if((pending&&activate==null)||(!pending&&activate!=null))throw bad("Confirma el estado inicial solo al configurar una cuenta pendiente.");
+        if(pending&&Boolean.TRUE.equals(activate)&&!e.isActive())throw conflict("Activa primero la ficha del empleado.");
+        if(!login.equals(u.getEmail())&&users.existsByEmailIgnoreCaseAndIdNot(login,u.getId()))throw emailConflict();
+        if(!pending&&login.equals(u.getEmail())&&login.equals(e.getEmail()))return new EmailUpdate(view(e,u),login,null);
+        TemporaryCredentials credentials=null;
+        if(pending){
+            // Preserve the account ID and create a fresh, one-time credential just as at initial creation.
+            String temporary=temporaryPassword();
+            u.setRole(eligible(e)?"COMPANY_ADMIN":"EMPLOYEE");u.setPasswordHash(passwords.encode(temporary));
+            u.setMustChangePassword(true);u.setActive(Boolean.TRUE.equals(activate));
+            credentials=new TemporaryCredentials(u.getId(),login,u.getRole(),u.isActive(),temporary);
+        }
+        // Existing credentials, privileges, and enabled status are preserved. Revoke sessions only when identity changes.
+        boolean identityChanged=pending||!login.equals(u.getEmail());
+        u.setEmail(login);e.setEmail(login);
+        if(identityChanged){u.setSessionVersion(u.getSessionVersion()+1);saveEmailIdentity(u);}
+        employees.saveAndFlush(e);
+        audit(scope,u,pending?"PROVISION_EXISTING_EMPLOYEE_EMAIL":identityChanged?"CHANGE_EMPLOYEE_LOGIN":"SYNC_EMPLOYEE_CONTACT",note);
+        return new EmailUpdate(view(e,u),login,credentials);
     }
     private static ResponseStatusException emailConflict(){return conflict("Email no disponible. Revisa las cuentas y fichas existentes; no se modificó ninguna contraseña.");}
     public static boolean placeholder(AppUser u){return !u.isActive()&&u.getPasswordHash().startsWith("{unusable}");}
@@ -161,8 +217,10 @@ public class EmployeeAccounts {
     /** No payroll/stock data, colleagues, contacts or admin fields are returned. */
     @Transactional(readOnly=true)
     public ProfileView self(){
-        var u=users.findByEmail(actor()).orElseThrow(EmployeeAccounts::missing);
         var scope=TenantContext.current();
+        var u=(companies.enabled()&&scope!=null&&scope.actorId()!=null?users.findById(scope.actorId()):users.findByEmail(actor()))
+                .orElseThrow(EmployeeAccounts::missing);
+        if(companies.enabled()&&(scope==null||!Objects.equals(scope.actor(),u.getEmail())||scope.sessionVersion()!=u.getSessionVersion()))throw forbidden();
         if(!"EMPLOYEE".equals(u.getRole())||!u.isActive()||u.getMustChangePassword()||workspace.isDemo()||
             (companies.enabled()&&(scope==null||!Objects.equals(u.getCompanyId(),scope.companyId()))))throw forbidden();
         var e=employees.findByUserId(u.getId()).filter(TipEmployee::isActive).orElseThrow(EmployeeAccounts::missing);

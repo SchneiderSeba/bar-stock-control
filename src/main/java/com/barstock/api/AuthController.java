@@ -57,16 +57,16 @@ public class AuthController {
         if(companies.enabled() && !"MASTER".equals(user.getRole()) && (user.getCompanyId()==null||!companies.get(user.getCompanyId()).active()))throw new ResponseStatusException(HttpStatus.FORBIDDEN,"Cuenta sin empresa activa");
         return signIn(user, request, response);
     }
-    @GetMapping("/auth/me") public UserView me(Authentication auth) { return view(current(auth)); }
+    @GetMapping("/auth/me") public UserView me(Authentication auth,HttpServletRequest request) { return view(current(auth,request)); }
     @PostMapping("/auth/logout") public Map<String, String> logout(HttpServletRequest request) {
         HttpSession session = request.getSession(false); if (session != null) session.invalidate();
         SecurityContextHolder.clearContext(); return Map.of("message", "Sesión cerrada");
     }
     @PostMapping("/auth/password") public Map<String, String> password(@Valid @RequestBody PasswordInput input, Authentication auth, HttpServletRequest request, HttpServletResponse response) {
-        AppUser user = current(auth);
+        AppUser user = current(auth,request);
         long version=user.getSessionVersion();
         HttpSession session=request.getSession(false);
-        if(!user.isActive()||((companies.enabled()||"EMPLOYEE".equals(user.getRole()))&&(session==null||!Long.valueOf(version).equals(session.getAttribute("barstock.auth.sessionVersion")))))
+        if(!user.isActive()||((companies.enabled()||"EMPLOYEE".equals(user.getRole()))&&(session==null||!user.getId().equals(session.getAttribute("barstock.auth.accountId"))||!Long.valueOf(version).equals(session.getAttribute("barstock.auth.sessionVersion")))))
             throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"Inicia sesión nuevamente");
         if (!encoder.matches(input.currentPassword(), user.getPasswordHash()))
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Contraseña actual incorrecta");
@@ -85,13 +85,23 @@ public class AuthController {
         req.getSession(); req.changeSessionId();
         if(companies.enabled())req.getSession().setAttribute("barstock.multitenant.authenticated",Boolean.TRUE);
         req.getSession().setAttribute("barstock.auth.sessionVersion",user.getSessionVersion());
+        req.getSession().setAttribute("barstock.auth.accountId",user.getId());
         var context = SecurityContextHolder.createEmptyContext();
         context.setAuthentication(new UsernamePasswordAuthenticationToken(user.getEmail(), null,
                 List.of(new SimpleGrantedAuthority("ROLE_" + user.getRole()))));
         SecurityContextHolder.setContext(context); contexts.saveContext(context, req, res);
         return view(user);
     }
-    private AppUser current(Authentication auth) { return users.findByEmail(auth.getName()).orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED)); }
+    private AppUser current(Authentication auth,HttpServletRequest request) {
+        AppUser user=users.findByEmail(auth.getName()).orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+        if(companies.enabled()||"EMPLOYEE".equals(user.getRole())){
+            HttpSession session=request.getSession(false);
+            if(session==null||!user.getId().equals(session.getAttribute("barstock.auth.accountId"))||
+              !Long.valueOf(user.getSessionVersion()).equals(session.getAttribute("barstock.auth.sessionVersion"))||!user.isActive())
+                throw new ResponseStatusException(HttpStatus.UNAUTHORIZED,"Inicia sesión nuevamente");
+        }
+        return user;
+    }
     private UserView view(AppUser u) { return new UserView(u.getId(), u.getName(), u.getEmail(), u.getRole(),u.getCompanyId(),u.getMustChangePassword(),companies.enabled(),u.isActive()); }
     private String normalize(String email) { return email.trim().toLowerCase(Locale.ROOT); }
     private void validatePassword(String password) {
